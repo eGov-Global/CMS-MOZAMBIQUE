@@ -1,6 +1,32 @@
 {
  "runs": [
   {
+   "file": "data/shivam-eGov---30th-Nov-2026-12-11-UTC.json",
+   "label": "shivam-eGov - 30th Nov 2026, 12:11 UTC",
+   "repo": "eGov-Global/CMS-MOZAMBIQUE",
+   "runner": "shivam-eGov",
+   "branch": "master",
+   "ts": "2026-11-30T12:11:29.588300+00:00",
+   "date": "2026-11-30 12:11 UTC",
+   "shaShort": "634005e",
+   "pr": null,
+   "occurrences": 533,
+   "types": 485,
+   "occBySeverity": {
+    "CRITICAL": 45,
+    "HIGH": 202,
+    "MEDIUM": 177,
+    "LOW": 61
+   },
+   "typesBySeverity": {
+    "CRITICAL": 45,
+    "HIGH": 202,
+    "MEDIUM": 177,
+    "LOW": 61
+   },
+   "xlsxUrl": ""
+  },
+  {
    "file": "data/shivam-eGov---23rd-Nov-2026-11-10-UTC.json",
    "label": "shivam-eGov - 23rd Nov 2026, 11:10 UTC",
    "repo": "eGov-Global/CMS-MOZAMBIQUE",
