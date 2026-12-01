@@ -549,6 +549,18 @@ services:
     strip_path: false
     methods:
     - POST
+    # Throttle credential / OTP-login attempts. /user/oauth/token is open and
+    # unauthenticated; without a limit it is a free credential- and OTP-login
+    # guessing oracle (and ~5 bad employee logins trips account lockout, a DoS
+    # lever). 10/min/IP leaves normal login headroom. See the K8s gateway for
+    # the RequestRateLimiter equivalent.
+    plugins:
+    - name: rate-limiting
+      config:
+        minute: 10
+        policy: local
+        limit_by: ip
+        fault_tolerant: true
 # /user-otp/v1/_send — routed to otp-publisher (mints OTP, caches in Redis,
 # publishes OTP.SEND to Kafka for novu-bridge delivery). See
 # utilities/otp-publisher/README.md. otp-publisher only runs under the
@@ -559,6 +571,19 @@ services:
   tags:
   - core
   - auth
+  # Service-level rate limit (applies even after the request-termination mock
+  # below is removed for real OTP). /user-otp/v1/_send is open and unthrottled:
+  # each call is one SMS (flood / cost abuse), and piling up sends for one
+  # number inflates egov-otp's per-token BCrypt scan on validate until it times
+  # out (60s / 504) — breaking that number's OTP login for the TTL window.
+  # 3/min/IP is ample for a legitimate resend.
+  plugins:
+  - name: rate-limiting
+    config:
+      minute: 3
+      policy: local
+      limit_by: ip
+      fault_tolerant: true
   routes:
   - name: user-otp-route
     paths:
@@ -1072,6 +1097,15 @@ services:
     paths:
     - /otp
     strip_path: false
+  plugins:
+  # Throttle OTP validation attempts (defense-in-depth against OTP guessing).
+  # 10/min/IP is well above a legitimate retry.
+  - name: rate-limiting
+    config:
+      minute: 10
+      policy: local
+      limit_by: ip
+      fault_tolerant: true
 # User event mock — returns empty events (service not deployed)
 - name: user-event-mock
   url: http://localhost:9999
