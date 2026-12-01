@@ -369,3 +369,51 @@ test("both login pages say why the user was signed out, through the one shared n
     assert.doesNotMatch(src, /CORE_SIGNED_OUT_IDLE/, `${f} has no copy of its own`);
   }
 });
+
+/* ---------------- on time: a check every second (#234) ---------------- */
+
+/** A clock and intervals stepped one second at a time, recording what was scheduled. */
+function secondHarness(timeoutMs, warnBeforeMs) {
+  let t = 1_000_000;
+  const intervals = new Map();
+  const scheduled = [];
+  let next = 1;
+  let warnedAt = null;
+  let signedOutAt = null;
+  const target = { addEventListener() {}, removeEventListener() {} };
+  startIdleTimer({
+    timeoutMs,
+    warnBeforeMs,
+    onWarn: () => (warnedAt = t),
+    onIdle: () => (signedOutAt = t),
+    target,
+    doc: target,
+    now: () => t,
+    setInterval: (fn, ms) => { const id = next++; intervals.set(id, fn); scheduled.push(ms); return id; },
+    clearInterval: (id) => intervals.delete(id),
+  });
+  const start = t;
+  return {
+    scheduled,
+    run: (ms) => { for (let i = 0; i < ms / 1000; i += 1) { t += 1000; [...intervals.values()].forEach((fn) => fn()); } },
+    warnedAfter: () => (warnedAt == null ? null : warnedAt - start),
+    signedOutAfter: () => (signedOutAt == null ? null : signedOutAt - start),
+  };
+}
+
+test("the clock is checked every second by default, with no second timer during the warning", () => {
+  const h = secondHarness(15 * MIN, 60 * 1000);
+  assert.deepStrictEqual(h.scheduled, [1000], "one 1-second check");
+  h.run(14 * MIN + 30 * 1000);
+  assert.ok(h.warnedAfter() != null, "warned");
+  assert.deepStrictEqual(h.scheduled, [1000], "no extra interval started for the warning");
+});
+
+test("the warning appears on time, so its countdown starts at the configured time (#234)", () => {
+  for (const [limit, warn] of [[3 * MIN, 60 * 1000], [15 * MIN, 60 * 1000], [1 * MIN, 20 * 1000]]) {
+    const h = secondHarness(limit, warn);
+    h.run(limit + 5000);
+    assert.strictEqual(h.warnedAfter(), limit - warn, `limit ${limit / MIN} min: warned exactly ${warn / 1000} s before`);
+    assert.strictEqual(h.signedOutAfter(), limit, `limit ${limit / MIN} min: signed out exactly at the limit`);
+  }
+});

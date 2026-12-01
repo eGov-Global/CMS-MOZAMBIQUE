@@ -7,6 +7,11 @@
 //   background tabs throttle timers and a closed laptop stops them, so the check
 //   also runs on every activity event and when the user returns to the tab.
 //   Activity that arrives AFTER the limit logs out instead of restarting it.
+// - The clock is checked every second (#234). It used to be every 15 seconds,
+//   so the warning appeared anywhere up to 15 s late and its countdown started
+//   below the configured time, which read as "inconsistent". A check is a clock
+//   read and one localStorage read, so once a second costs nothing noticeable;
+//   a hidden tab is throttled by the browser anyway and catches up on return.
 // - The last-activity time is SHARED (a plain timestamp in localStorage, no
 //   credential): activity in any open tab keeps every tab alive, so a forgotten
 //   background tab cannot sign out a tab the user is using. It also survives
@@ -159,7 +164,7 @@ export const startIdleTimer = ({
   now = () => Date.now(),
   setInterval: setIntervalFn = (fn, ms) => setInterval(fn, ms),
   clearInterval: clearIntervalFn = (id) => clearInterval(id),
-  checkEveryMs = 15 * 1000,
+  checkEveryMs = 1000,
   warningCheckEveryMs = 1000,
   shared = null,
   writeEveryMs = 5 * 1000,
@@ -178,6 +183,9 @@ export const startIdleTimer = ({
   let warning = false;
   let warningIntervalId = null;
   const warns = warnBeforeMs > 0 && typeof onWarn === "function";
+  const everyMs = Math.min(checkEveryMs, timeoutMs);
+  // A faster check during the warning only when the regular one is slower.
+  const extraWarningChecks = warningCheckEveryMs < everyMs;
 
   const latestActivity = () => Math.max(last, sharedRead() || 0);
   const expired = () => now() - latestActivity() >= timeoutMs;
@@ -217,7 +225,7 @@ export const startIdleTimer = ({
     const close = signOutAt - now() <= warnBeforeMs;
     if (close && !warning) {
       warning = true;
-      warningIntervalId = setIntervalFn(check, warningCheckEveryMs);
+      if (extraWarningChecks) warningIntervalId = setIntervalFn(check, warningCheckEveryMs);
       onWarn(signOutAt);
     } else if (!close && warning) {
       warning = false;
@@ -261,7 +269,7 @@ export const startIdleTimer = ({
   ACTIVITY_EVENTS.forEach((e) => target.addEventListener(e, onActivity, { passive: true }));
   RETURN_EVENTS.forEach((e) => target.addEventListener(e, check));
   if (doc) DOC_RETURN_EVENTS.forEach((e) => doc.addEventListener(e, check));
-  intervalId = setIntervalFn(check, Math.min(checkEveryMs, timeoutMs));
+  intervalId = setIntervalFn(check, everyMs);
 
   // A restored tab may already be past the limit; otherwise publish "active now"
   // if nothing was recorded yet (a session from before this build). A tab

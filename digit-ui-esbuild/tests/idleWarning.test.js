@@ -122,7 +122,7 @@ test("keepAlive (Stay signed in) ends the warning and restarts the full limit", 
   assert.strictEqual(h.calls.warn.length, 1);
   h.stop.keepAlive();
   assert.strictEqual(h.calls.active, 1, "warning ended");
-  assert.strictEqual(h.fastIntervals(), 0, "back to the normal check");
+  assert.strictEqual(h.intervalCount(), 1, "back to the one regular check (every second since #234), nothing extra left running");
   h.advance(13 * MIN);
   assert.strictEqual(h.calls.idle, 0, "a fresh 15 minutes");
   h.advance(2 * MIN);

@@ -58,6 +58,15 @@ describe('IdleSignOut', () => {
     expect(screen.getByTestId('idle-countdown').textContent).toBe('0:50');
   });
 
+  it('shows the popup within a second of being due, with the full 1:00 countdown (#234)', () => {
+    mount();
+    act(() => { vi.advanceTimersByTime(2 * MIN - SEC); });
+    expect(screen.queryByText('Are you still there?')).toBeNull();
+    act(() => { vi.advanceTimersByTime(SEC); });
+    expect(screen.getByText('Are you still there?')).toBeTruthy();
+    expect(screen.getByTestId('idle-countdown').textContent).toBe('1:00');
+  });
+
   it('signs out as idle at 3 minutes when nobody answers', () => {
     const { onSignOut } = mount();
     act(() => { vi.advanceTimersByTime(3 * MIN - SEC); });

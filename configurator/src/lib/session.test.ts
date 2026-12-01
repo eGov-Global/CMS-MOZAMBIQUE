@@ -202,6 +202,32 @@ describe('idle timer (ui-shared, ported from digit-ui)', () => {
     expect(h.idle()).toBe(1);
   });
 
+  it('checks the clock every second, so the warning is on time with the full countdown (#234)', () => {
+    let t = 1_000_000;
+    const intervals = new Map<number, () => void>();
+    const scheduled: number[] = [];
+    let id = 1;
+    let warnedAt: number | null = null;
+    let outAt: number | null = null;
+    const target = { addEventListener() {}, removeEventListener() {} };
+    startIdleTimer({
+      timeoutMs: 3 * MIN,
+      warnBeforeMs: 60 * SEC,
+      onWarn: () => (warnedAt = t),
+      onIdle: () => (outAt = t),
+      target,
+      doc: target,
+      now: () => t,
+      setInterval: (fn, ms) => { intervals.set(id, fn); scheduled.push(ms); return id++; },
+      clearInterval: (x) => intervals.delete(x as number),
+    });
+    const start = t;
+    for (let i = 0; i < 185; i += 1) { t += SEC; [...intervals.values()].forEach((fn) => fn()); }
+    expect(scheduled).toEqual([1000]);
+    expect(warnedAt! - start).toBe(2 * MIN);
+    expect(outAt! - start).toBe(3 * MIN);
+  });
+
   it('the shared store never throws on blocked storage', () => {
     const blocked = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
     const s = storageActivityStore(blocked, 'k');
