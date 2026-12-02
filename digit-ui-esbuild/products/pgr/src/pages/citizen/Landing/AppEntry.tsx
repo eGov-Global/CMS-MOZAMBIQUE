@@ -14,6 +14,9 @@ import type { LandingRoutes } from "./routes";
 
 export function PGRLandingEntry() {
   const ctx = (typeof window !== "undefined" && (window as any)?.contextPath) || "digit-ui";
+  const getConfig = typeof window !== "undefined" ? (window as any)?.globalConfigs?.getConfig : undefined;
+  const whatsappNumber: string = getConfig?.("WHATSAPP_NUMBER") || "";
+  const androidAppUrl: string = getConfig?.("ANDROID_APP_URL") || "";
 
   const routes: Partial<LandingRoutes> = React.useMemo(
     () => ({
@@ -24,8 +27,10 @@ export function PGRLandingEntry() {
       EMPLOYEE_LOGIN: `/${ctx}/employee`,
       PRIVACY: `/${ctx}/privacy-policy`,
       TRAINING: `/${ctx}/tutorial`,
+      WHATSAPP: whatsappNumber ? `https://wa.me/${whatsappNumber}` : "#",
+      ANDROID_APP: androidAppUrl || "#",
     }),
-    [ctx]
+    [ctx, whatsappNumber, androidAppUrl]
   );
 
   return <PGRLandingPage routes={routes} emblemUrl="/digit-ui/emblem.png" />;

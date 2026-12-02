@@ -80,6 +80,9 @@ var globalConfigs = (function () {
   // re-render of this file (no rebuild). The emitter self-mutes when the
   // /otel Kong ingest route is absent.
   var dashboardMetricsEnabled = {{ dashboard_metrics_enabled | default(true) | to_json }};
+  // Landing page channels. WhatsApp = whatsapp_number (E.164), digits only
+  var whatsappNumber = {{ (whatsapp_number | default('')) | regex_replace('[^0-9]', '') | to_json }};
+  var androidAppUrl = {{ (android_app_url | default('')) | to_json }};
 
   // Analytics adapter registry (digit-ui-esbuild/public/analytics.js). The
   // destinations themselves are MDMS rows in common-masters.AnalyticsProvider,
@@ -186,6 +189,10 @@ var globalConfigs = (function () {
       return corePostalConfigs;
     } else if (key === "DASHBOARD_METRICS_ENABLED") {
       return dashboardMetricsEnabled;
+    } else if (key === "WHATSAPP_NUMBER") {
+      return whatsappNumber;
+    } else if (key === "ANDROID_APP_URL") {
+      return androidAppUrl;
     } else if (key === "KEYCLOAK_URL") {
       return keycloakUrl;
     } else if (key === "KEYCLOAK_REALM") {
