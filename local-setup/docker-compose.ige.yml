@@ -38,7 +38,8 @@ services:
     image: egovio/egov-user-db:fix-sqli-user-accesscontrol-34c5aec@sha256:c318cb91fdc6293bf7cceea0f4c68625b143d1fce96bd2d056a03c1a9eda23e6
 
   egov-accesscontrol-migration:
-    image: egovio/egov-accesscontrol-db:fix-sqli-user-accesscontrol-34c5aec@sha256:3762eee8181429920ed19597adb925c8254135660a11195bd92e78ac9c976d58
+    # Same accesscontrol build as UAT and production (abac-changes-4c2fa89).
+    image: egovio/egov-accesscontrol-db:abac-changes-4c2fa89@sha256:67d4df4e9f337297915609a7bbaae769b4bef02b70d0db8c0b5e6e9f22540f54
 
   user-otp:
     # Java4Shell (CVE-2026-114938): same app, patched Java 17 (local-setup/docker/jdk-rebase).
@@ -201,13 +202,14 @@ services:
         SRC_IMAGE: egovio/digit-config-service:2.12-5137119
   # --- Distroless 17 -> Temurin 17 ---
   egov-accesscontrol:
+    # Same accesscontrol build as UAT and production (abac-changes-4c2fa89).
     pull_policy: build
-    image: egov-accesscontrol:j4s
+    image: egov-accesscontrol:abac-changes-4c2fa89-j4s
     build:
       context: ./docker/jdk-rebase
       dockerfile: Dockerfile.distroless17
       args:
-        SRC_IMAGE: ${ACCESSCONTROL_IMAGE:-egovio/egov-accesscontrol:abac-changes-cb6a372}
+        SRC_IMAGE: egovio/egov-accesscontrol:abac-changes-4c2fa89@sha256:ae0cacd9d89f4c86f94a2722a9d5eb5cd0b3aac25448d71fbf0425fe5132de09
   egov-notification-sms:
     pull_policy: build
     image: egov-notification-sms:master-e22c7c5-j4s
