@@ -6,6 +6,14 @@
 # Secrets do NOT belong here: they go in host_vars -> .env (see digit.env.j2).
 services:
   pgr-services:
+    # Java4Shell (CVE-2026-114938): same app, patched Java 17 (local-setup/docker/jdk-rebase).
+    pull_policy: build
+    image: pgr-services:j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.corretto17
+      args:
+        SRC_IMAGE: ${PGR_SERVICES_IMAGE:-egovio/pgr-services:2.12.1-7a38661}
     environment:
       # Mozambique intake channels (docs/mozambique-customizations.md).
       ALLOWED_SOURCE: "whatsapp,web,mobile,RB Bot,email,inperson,letter,linhaverde"
@@ -18,21 +26,55 @@ services:
       PGR_ESCALATION_ENABLED: "false"
 
   egov-user:
+    # SQLi fix build, already running on UAT as a hand pin in /opt/digit; now in git so a
+    # deploy keeps it. Java 8, so not affected by Java4Shell (the 2.12-68f707e default is
+    # Java 21.0.11). Keep the app and db tags identical.
+    image: egovio/egov-user:fix-sqli-user-accesscontrol-34c5aec@sha256:d482be1807f350eaccb78b3b6bf89541a3036db52c3f7885a85a2a73a7163cc2
     environment:
       CITIZEN_REGISTRATION_WITHLOGIN_ENABLED: "true"
       OTP_VALIDATION_REGISTER_MANDATORY: "false"
 
+  egov-user-migration:
+    image: egovio/egov-user-db:fix-sqli-user-accesscontrol-34c5aec@sha256:c318cb91fdc6293bf7cceea0f4c68625b143d1fce96bd2d056a03c1a9eda23e6
+
+  egov-accesscontrol-migration:
+    image: egovio/egov-accesscontrol-db:fix-sqli-user-accesscontrol-34c5aec@sha256:3762eee8181429920ed19597adb925c8254135660a11195bd92e78ac9c976d58
+
   user-otp:
+    # Java4Shell (CVE-2026-114938): same app, patched Java 17 (local-setup/docker/jdk-rebase).
+    pull_policy: build
+    image: user-otp:master-e22c7c5-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.distroless17
+      args:
+        SRC_IMAGE: egovio/user-otp:master-e22c7c5
     environment:
       # OTP valid for 10 minutes (upstream default 300000 = 5 minutes).
       EXPIRY_TIME_FOR_OTP: 600000
 
   egov-filestore:
+    # Java4Shell (CVE-2026-114938): same app, patched Java 21 (local-setup/docker/jdk-rebase).
+    pull_policy: build
+    image: egov-filestore:maven-jdk21-9f83afb-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.temurin21
+      args:
+        SRC_IMAGE: egovio/egov-filestore:maven-jdk21-9f83afb
     environment:
       # Upstream map + .docx (application/vnd.openxmlformats-officedocument.wordprocessingml.document).
       ALLOWED_FORMATS_MAP: "{mp4:{'video/mp4'},mov:{'video/quicktime'},avi:{'video/x-msvideo'},mkv:{'video/x-matroska'},webm:{'video/webm'},pptx:{'application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.ms-powerpoint','application/x-tika-ooxml','application/zip','application/octet-stream'},jpg:{'image/jpg','image/jpeg'},jpeg:{'image/jpeg','image/jpg'},png:{'image/png'},pdf:{'application/pdf'},odt:{'application/vnd.oasis.opendocument.text'},ods:{'application/vnd.oasis.opendocument.spreadsheet'},docx:{'application/x-tika-msoffice','application/x-tika-ooxml','application/vnd.oasis.opendocument.text','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'},doc:{'application/x-tika-msoffice','application/x-tika-ooxml','application/vnd.oasis.opendocument.text','application/msword'},dxf:{'text/plain','application/dxf','application/octet-stream','image/vnd.dxf','image/vnd.dxf; format=ascii','image/vnd.dxf; format=binary','image/vnd.dxb'},csv:{'text/plain'},txt:{'text/plain'},xlsx:{'application/x-tika-ooxml','application/x-tika-msoffice','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/zip'},xls:{'application/x-tika-ooxml','application/x-tika-msoffice','application/vnd.ms-excel','multipart/form-data'},zip:{'application/zip','application/octet-stream'},geojson:{'application/json','text/plain','application/geo+json','multipart/form-data'},json:{'application/json','text/plain'}}"
 
   novu-bridge:
+    # Java4Shell (CVE-2026-114938): same app, patched Java 17 (local-setup/docker/jdk-rebase).
+    pull_policy: build
+    image: novu-bridge:j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.corretto17
+      args:
+        SRC_IMAGE: ${NOVU_BRIDGE_IMAGE:-egovio/novu-bridge:2.12-5137119}
     environment:
       # SMS goes straight to the Ozeki gateway (OZEKI_* come from .env / host_vars).
       NOVU_BRIDGE_DIRECT_CHANNELS: "SMS"
@@ -48,6 +90,132 @@ services:
   egov-workflow-proxy:
     healthcheck:
       retries: 30
+
+  # ===========================================================================
+  # Java4Shell (CVE-2026-114938): run each eGov Java service on patched Java.
+  # No patched DIGIT 2.12 images exist upstream, so the deploy builds them here:
+  # each recipe in local-setup/docker/jdk-rebase takes the app files out of the
+  # current image (SRC_IMAGE) and puts them on a patched Java base. The app jar
+  # is unchanged. pull_policy: build rebuilds on every `up` (cached), so a new
+  # SRC_IMAGE pin is picked up automatically. pgr-services, user-otp,
+  # egov-filestore and novu-bridge get the same keys in their blocks above.
+  # Remove a block once eGov publishes a patched image for that service.
+  # ===========================================================================
+  # --- Temurin 21, Alpine, CDS layout ---
+  boundary-service:
+    pull_policy: build
+    image: boundary-service:maven-jdk21-9f83afb-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.temurin21
+      args:
+        SRC_IMAGE: egovio/boundary-service:maven-jdk21-9f83afb
+  egov-idgen:
+    pull_policy: build
+    image: egov-idgen:maven-jdk21-9f83afb-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.temurin21
+      args:
+        SRC_IMAGE: egovio/egov-idgen:maven-jdk21-9f83afb
+  egov-persister:
+    pull_policy: build
+    image: egov-persister:maven-jdk21-9f83afb-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.temurin21
+      args:
+        SRC_IMAGE: egovio/egov-persister:maven-jdk21-9f83afb
+  mdms-backend:
+    pull_policy: build
+    image: mdms-v2:maven-jdk21-f3a7c13-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.temurin21
+      args:
+        SRC_IMAGE: egovio/mdms-v2:maven-jdk21-f3a7c13
+  egov-url-shortening:
+    pull_policy: build
+    image: egov-url-shortening:maven-jdk21-983e8b2-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.temurin21
+      args:
+        SRC_IMAGE: egovio/egov-url-shortening:maven-jdk21-983e8b2
+  egov-enc-service:
+    pull_policy: build
+    image: egov-enc-service:2.12-87e13fe-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.temurin21
+      args:
+        SRC_IMAGE: egovio/egov-enc-service:2.12-87e13fe
+  egov-workflow-v2:
+    pull_policy: build
+    image: egov-workflow-v2:2.12-87e13fe-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.temurin21
+      args:
+        SRC_IMAGE: egovio/egov-workflow-v2:2.12-87e13fe
+  egov-localization:
+    pull_policy: build
+    image: egov-localization:2.12-87e13fe-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.temurin21
+      args:
+        SRC_IMAGE: egovio/egov-localization:2.12-87e13fe
+  # --- Corretto 17, Alpine ---
+  audit-service:
+    pull_policy: build
+    image: audit-service:v2.9.2-4a60f20-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.corretto17
+      args:
+        SRC_IMAGE: egovio/audit-service:v2.9.2-4a60f20
+  egov-otp:
+    pull_policy: build
+    image: egov-otp:v2.9.2-4a60f20-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.corretto17
+      args:
+        SRC_IMAGE: egovio/egov-otp:v2.9.2-4a60f20
+  egov-hrms:
+    pull_policy: build
+    image: egov-hrms:2.12-beta-dd641a6-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.corretto17
+      args:
+        SRC_IMAGE: egovio/egov-hrms:2.12-beta-dd641a6
+  digit-config-service:
+    pull_policy: build
+    image: digit-config-service:2.12-5137119-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.corretto17
+      args:
+        SRC_IMAGE: egovio/digit-config-service:2.12-5137119
+  # --- Distroless 17 -> Temurin 17 ---
+  egov-accesscontrol:
+    pull_policy: build
+    image: egov-accesscontrol:j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.distroless17
+      args:
+        SRC_IMAGE: ${ACCESSCONTROL_IMAGE:-egovio/egov-accesscontrol:abac-changes-cb6a372}
+  egov-notification-sms:
+    pull_policy: build
+    image: egov-notification-sms:master-e22c7c5-j4s
+    build:
+      context: ./docker/jdk-rebase
+      dockerfile: Dockerfile.distroless17
+      args:
+        SRC_IMAGE: egovio/egov-notification-sms:master-e22c7c5
 
   # ===========================================================================
   # WhatsApp chatbot (xstate-chatbot), code from feat/whatsapp-inbound-mz.

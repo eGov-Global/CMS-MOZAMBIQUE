@@ -1,0 +1,15 @@
+# Java4Shell (CVE-2026-114938): move an eGov Java 17 app (Corretto Alpine layout)
+# onto the patched Corretto 17 runtime.
+ARG SRC_IMAGE
+
+# Old image: only used to take the app files out of it
+FROM ${SRC_IMAGE} AS src
+
+# Patched Java 17
+FROM amazoncorretto:17-alpine
+WORKDIR /opt/egov
+
+# App files: jar and start script
+COPY --from=src /opt/egov/ /opt/egov/
+
+CMD ["/opt/egov/start.sh"]
