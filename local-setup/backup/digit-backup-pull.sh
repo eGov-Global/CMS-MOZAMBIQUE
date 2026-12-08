@@ -16,11 +16,22 @@ BASTION=bastion-backup
 trap 'ssh "$BASTION" down || true' EXIT
 ssh "$BASTION" up
 
+# Pull one item into restic. Up to 3 tries, 15 s apart: the first connection
+# right after the VPN comes up can time out.
+pull_item() {
+  for try in 1 2 3; do
+    restic backup --host "$SERVER" --tag "$1" --stdin-filename "$1" \
+      --stdin-from-command -- ssh "$SERVER" "$1" && return 0
+    echo "try $try failed for $1" >&2
+    sleep 15
+  done
+  return 1
+}
+
 failed=0
 for item in postgres mcp-postgres mongo minio openbao config; do
   echo "== $item"
-  restic backup --host "$SERVER" --tag "$item" --stdin-filename "$item" \
-    --stdin-from-command -- ssh "$SERVER" "$item" || {
+  pull_item "$item" || {
     echo "FAILED: $item" >&2
     failed=1
   }
