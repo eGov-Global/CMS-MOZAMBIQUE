@@ -725,7 +725,7 @@ services:
       EGOV_MDMS_SEARCH_ENDPOINT: /mdms-v2/v1/_search
       EGOV_STATE_LEVEL_TENANT_ID: pg
       STATE_LEVEL_TENANT_ID: pg.citya
-      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
     ports:
     - "${BIND_IP:-127.0.0.1}:11234:1234"
     healthcheck:
@@ -771,7 +771,7 @@ services:
       OTEL_SERVICE_NAME: mdms-backend
       OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER:-otlp}
       OTEL_LOGS_EXPORTER: none
-      JAVA_TOOL_OPTIONS: -Xms512m -Xmx1024m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx768m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
     healthcheck:
       # egovio/mdms-v2:maven-jdk21-f3a7c13 is the standard Alpine/Temurin build (real shell +
       # wget) — unlike the earlier mdms-count-api-3ac4f8e distroless build, this image can
@@ -854,7 +854,7 @@ services:
       OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER:-otlp}
       OTEL_LOGS_EXPORTER: none
       MANAGEMENT_HEALTH_DB_ENABLED: 'false'
-      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8088/egov-idgen/health >/dev/null 2>&1 || exit 1"]
       interval: 30s
@@ -887,6 +887,7 @@ services:
         condition: service_healthy
     environment:
       JAVA_OPTS: "-Xms64m -Xmx128m"
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx128m"
       SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/egov
       SPRING_DATASOURCE_USERNAME: egov
@@ -1077,7 +1078,7 @@ services:
       #   egov.wf.max.limit=100     →  EGOV_WF_MAX_LIMIT
       EGOV_WF_DEFAULT_LIMIT: '200'
       EGOV_WF_MAX_LIMIT: '200'
-      JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx768m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8109/egov-workflow-v2/health >/dev/null 2>&1 || exit 1"]
       interval: 30s
@@ -1150,6 +1151,7 @@ services:
       OTEL_LOGS_EXPORTER: none
       SPRING_THREADS_VIRTUAL_ENABLED: 'true'
       JAVA_OPTS: -Xms128m -Xmx512m
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m
     ports:
     - "${BIND_IP:-127.0.0.1}:18096:8096"
     healthcheck:
@@ -1377,7 +1379,7 @@ services:
       OTEL_SERVICE_NAME: egov-filestore
       OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER:-otlp}
       OTEL_LOGS_EXPORTER: none
-      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx1024m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
       # MinIO/S3 storage (local S3-compatible storage for dev)
       ISS3ENABLED: 'true'
       MINIO_URL: http://minio:9000
@@ -2026,6 +2028,7 @@ services:
       SPRING_FLYWAY_USER: egov
       SPRING_FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:-egov123}
       JAVA_OPTS: '-Xmx96m -Xms96m'
+      JAVA_TOOL_OPTIONS: '-Xmx96m -Xms96m'
     networks:
       - egov-network
 
