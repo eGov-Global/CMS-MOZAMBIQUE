@@ -24,10 +24,11 @@ def create_app(config=None) -> Flask:
     app = Flask(__name__)
     app.config["ADAPTER"] = config
     master_data = _build_master_data(config)
-    app.config["PGR_CLIENT"] = _build_pgr_client(config, master_data)
+    session = _build_officer_session(config)
+    app.config["PGR_CLIENT"] = _build_pgr_client(config, master_data, session)
     app.config["MASTER_DATA"] = master_data
     app.config["PHONES"] = PhoneNumbers(config.country_code, config.mobile_number_length)
-    app.config["FILE_STORE"] = _build_file_store(config)
+    app.config["FILE_STORE"] = _build_file_store(config, session)
 
 
     _trust_proxy(app, config.proxy_hops)
@@ -53,13 +54,16 @@ def _trust_proxy(app, hops):
         )
 
 
-def _build_pgr_client(config, master_data) -> PgrClient:
-    session = ReceptionOfficerSession(
+def _build_officer_session(config) -> ReceptionOfficerSession:
+    return ReceptionOfficerSession(
         credentials=config.officer,
         user_service_host=config.user_service_host,
         token_ttl_seconds=config.token_ttl_seconds,
         timeout_seconds=config.request_timeout_seconds,
     )
+
+
+def _build_pgr_client(config, master_data, session) -> PgrClient:
     citizens = CitizenLookup(
         user_service_host=config.user_service_host,
         root_tenant_id=config.officer.tenant_id,
@@ -96,10 +100,11 @@ def _build_master_data(config) -> MasterDataService:
         locality_hierarchy_type=config.master_data.locality_hierarchy_type,
     )
 
-def _build_file_store(config) -> FileStoreClient:
+def _build_file_store(config, session) -> FileStoreClient:
     return FileStoreClient(
         digit_host=config.digit_host,
         tenant_id=config.city_tenant_id,
         module=config.filestore_module,
+        session=session,
         timeout_seconds=config.request_timeout_seconds,
     )

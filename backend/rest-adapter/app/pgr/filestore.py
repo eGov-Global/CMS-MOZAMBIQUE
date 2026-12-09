@@ -6,22 +6,28 @@ from app.domain.errors import FileUploadFailed
 
 FILES_PATH = "filestore/v1/files"
 FILE_PATH = "filestore/v1/files/id"
-
+UNAUTHORIZED = 401 
 
 class FileStoreClient:
-    def __init__(self, digit_host, tenant_id, module, timeout_seconds):
+    def __init__(self, digit_host, tenant_id, module, session, timeout_seconds):
         self._digit_host = digit_host
         self._tenant_id = tenant_id
         self._module = module
+        self._session = session
         self._timeout_seconds = timeout_seconds
 
     def upload(self, file_storage) -> str:
         query = {"tenantId": self._tenant_id, "module": self._module}
-        files = {"file": (file_storage.filename, file_storage.stream, file_storage.content_type)}
-        try:
-            response = requests.post(
-                self._digit_host + FILES_PATH, params=query, files=files, timeout=self._timeout_seconds
+        def send(headers):
+            file_storage.stream.seek(0)  # a retry must send the file from the start
+            files = {"file": (file_storage.filename, file_storage.stream, file_storage.content_type)}
+            return requests.post(
+                self._digit_host + FILES_PATH, params=query, files=files, headers=headers,
+                timeout=self._timeout_seconds,
             )
+
+        try:
+            response = self._with_token(send)
         except requests.RequestException as error:
             raise FileUploadFailed(f"Could not reach the file store: {error}")
 
@@ -30,14 +36,16 @@ class FileStoreClient:
                 "File store rejected the upload",
                 details={"status": response.status_code, "body": _short(response.text)},
             )
+
         return _file_store_id(response.json())
 
     def download(self, file_store_id: str):
         query = {"tenantId": self._tenant_id, "fileStoreId": file_store_id}
         try:
-            response = requests.get(
-                self._digit_host + FILE_PATH, params=query, timeout=self._timeout_seconds
-            )
+            response = self._with_token(lambda headers: requests.get(
+                self._digit_host + FILE_PATH, params=query, headers=headers,
+                timeout=self._timeout_seconds,
+            ))
         except requests.RequestException as error:
             raise FileUploadFailed(f"Could not reach the file store: {error}")
 
@@ -51,9 +59,10 @@ class FileStoreClient:
     def metadata(self, file_store_id: str) -> dict:
         query = {"tenantId": self._tenant_id, "fileStoreId": file_store_id}
         try:
-            response = requests.get(
-                self._digit_host + FILE_PATH, params=query, timeout=self._timeout_seconds, stream=True
-            )
+            response = self._with_token(lambda headers: requests.get(
+                self._digit_host + FILE_PATH, params=query, headers=headers,
+                timeout=self._timeout_seconds, stream=True,
+            ))
         except requests.RequestException as error:
             raise FileUploadFailed(f"Could not reach the file store: {error}")
 
@@ -69,6 +78,12 @@ class FileStoreClient:
                 "contentType": response.headers.get("Content-Type"),
             }
 
+    def _with_token(self, send):
+        response = send({"auth-token": self._session.current().token})
+        if response.status_code == UNAUTHORIZED:
+            response.close()
+            response = send({"auth-token": self._session.renew().token})
+        return response
 
 
 def _file_store_id(body: dict) -> str:

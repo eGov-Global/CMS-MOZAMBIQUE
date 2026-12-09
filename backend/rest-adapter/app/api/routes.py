@@ -13,7 +13,7 @@ api = Blueprint("api", __name__)
 
 @api.get("/health")
 def health():
-    return jsonify({"status": "ok-v20260827"})
+    return jsonify({"status": "ok-v20261209"})
 
 
 @api.post("/complaints")
