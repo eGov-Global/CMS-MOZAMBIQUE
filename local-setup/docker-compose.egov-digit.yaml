@@ -683,7 +683,7 @@ services:
     # Bumped to the 2.12 core-services merge (87e13fe), which includes
     # the Digit-Core #1354 _generatekey fix previously carried via the
     # :generatekey-endpoint preview pin.
-    image: egovio/egov-enc-service:2.12-87e13fe
+    image: egovio/egov-enc-service:v2.9.4-6a8fbc0
     container_name: egov-enc-service
     depends_on:
       egov-mdms-service:
@@ -748,7 +748,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/mdms-v2:maven-jdk21-f3a7c13
+    image: egovio/mdms-v2:v2.9.4-6a8fbc0
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -821,7 +821,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-idgen:maven-jdk21-9f83afb
+    image: egovio/egov-idgen:v2.9.4-6a8fbc0
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -883,7 +883,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/audit-service:v2.9.2-4a60f20
+    image: egovio/audit-service:v2.9.4-6a8fbc0
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -1034,7 +1034,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-workflow-v2:2.12-87e13fe
+    image: egovio/egov-workflow-v2:v2.9.4-6a8fbc0
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -1123,7 +1123,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-localization:2.12-87e13fe
+    image: egovio/egov-localization:v2.9.4-6a8fbc0
     container_name: egov-localization
     depends_on:
       pgbouncer:
@@ -1179,7 +1179,7 @@ services:
     # which breaks the currently-deployed UI's locality/address search
     # (NullPointerException on boundaryRelationshipSearchCriteria). Holding
     # this pin until that's resolved.
-    image: egovio/boundary-service:maven-jdk21-9f83afb
+    image: egovio/boundary-service:v2.9.4-6a8fbc0
     container_name: boundary-service
     depends_on:
       pgbouncer:
@@ -1240,13 +1240,13 @@ services:
     # the pgr-services image param below.
     #
     # TODO(before merging #1441 to master): the default below
-    # (egovio/egov-accesscontrol:abac-changes-cb6a372) is a per-feature-branch build —
+    # (egovio/egov-accesscontrol:abac-changes-6ecd37f) is a per-feature-branch build —
     # it carries the /access/v1/actions/mdms/_get endpoint this PR's ABAC engine
     # depends on (verified live: pg tenant, 2026-08-18), but it is NOT a permanent
     # release tag. If the abac-changes branch is deleted / the image is pruned, this
     # default silently breaks every fresh `docker compose pull` on master. Retag to a
     # stable release build carrying the same endpoint before merge (#1441 review).
-    image: ${ACCESSCONTROL_IMAGE:-egovio/egov-accesscontrol:abac-changes-cb6a372}
+    image: ${ACCESSCONTROL_IMAGE:-egovio/egov-accesscontrol:abac-changes-6ecd37f}
     container_name: egov-accesscontrol
     depends_on:
       pgbouncer:
@@ -1281,7 +1281,7 @@ services:
       JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
     ports:
     - "${BIND_IP:-127.0.0.1}:18090:8090"
-    # No healthcheck: both the pinned default (egovio/egov-accesscontrol:abac-changes-cb6a372)
+    # No healthcheck: both the pinned default (egovio/egov-accesscontrol:abac-changes-6ecd37f)
     # and the abac-local build are minimal/distroless images with no shell and no wget/curl —
     # confirmed by `docker exec`ing each of /bin/sh, wget, curl, ls, all of which fail with
     # "executable file not found in $PATH". Docker/Compose healthchecks always exec a command
@@ -1298,7 +1298,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-persister:maven-jdk21-9f83afb
+    image: egovio/egov-persister:v2.9.4-6a8fbc0
     container_name: egov-persister
     depends_on:
       pgbouncer:
@@ -1351,7 +1351,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-filestore:maven-jdk21-9f83afb
+    image: egovio/egov-filestore:v2.9.4-6a8fbc0
     container_name: egov-filestore
     depends_on:
       pgbouncer:
@@ -1587,7 +1587,7 @@ services:
     # a tenant opts in with `hrms_dev_mode: true` in host_vars (rendered into
     # .env by digit.env.j2). Turn it on for a box you are actively onboarding
     # employees onto through those wizards; leave it off otherwise.
-    image: egovio/egov-hrms:2.12-beta-dd641a6
+    image: egovio/egov-hrms:2.12.1-e7c8462
     container_name: egov-hrms
     depends_on:
       pgbouncer:
@@ -1752,7 +1752,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-otp:v2.9.2-4a60f20
+    image: egovio/egov-otp:v2.9.4-6a8fbc0
     container_name: egov-otp
     profiles: [otp]
     depends_on:
@@ -1796,7 +1796,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/user-otp:master-e22c7c5
+    image: egovio/user-otp:v2.9.4-6a8fbc0
     container_name: user-otp
     profiles: [otp]
     depends_on:
@@ -1842,7 +1842,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-notification-sms:master-e22c7c5
+    image: egovio/egov-notification-sms:v2.9.4-6a8fbc0
     container_name: egov-notification-sms
     profiles: [otp]
     depends_on:
@@ -2013,7 +2013,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-url-shortening:maven-jdk21-983e8b2
+    image: egovio/egov-url-shortening:v2.9.4-6a8fbc0
     container_name: egov-url-shortening
     restart: unless-stopped
     depends_on:
