@@ -966,7 +966,15 @@ services:
       MDMS_V2_HOST: http://egov-mdms-service:8094
       EGOV_MDMS_V2_HOST: http://egov-mdms-service:8094
       MDMS_SEARCH_ENDPOINT: /mdms-v2/v1/_search
-      EGOV_OTP_HOST: http://kong:8000
+      # Where egov-user validates OTPs. The Ansible deploy sets this per tenant
+      # (digit.env.j2): with real OTP on it is http://egov-otp:8089 — validating
+      # DIRECTLY (not via Kong) so internal validates don't eat Kong's /otp
+      # 10/min/IP limit and throttle every citizen sign-in (#248); egov-otp serves
+      # /otp/v1/_validate there (kong otp-validate-route is strip_path:false, same
+      # path). The default below (plain `docker compose up`, and tenants without
+      # real OTP where egov-otp isn't running) keeps Kong, whose mock answers
+      # validate and whose rate limit is harmless when the fixed OTP covers login.
+      EGOV_OTP_HOST: ${EGOV_OTP_HOST:-http://kong:8000}
       EGOV_USER_HOST: http://localhost:8107
       EGOV_ENC_HOST: http://egov-enc-service:1234
       EGOV_IDGEN_HOST: http://egov-idgen:8088
@@ -2132,6 +2140,14 @@ services:
       KONG_ADMIN_LISTEN: 127.0.0.1:8001
       KONG_ADMIN_GUI_URL: http://localhost:8002
       KONG_STATUS_LISTEN: 0.0.0.0:8100
+      # Make per-IP rate limits key on the real browser IP, not nginx's. The host
+      # edge nginx appends the client to X-Forwarded-For; trust the private source
+      # ranges it reaches Kong over and resolve the client recursively. Without
+      # this Kong keys on nginx's address, so ALL users share one bucket and one
+      # OTP flood locks out everyone. #248.
+      KONG_TRUSTED_IPS: ${KONG_TRUSTED_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      KONG_REAL_IP_HEADER: X-Forwarded-For
+      KONG_REAL_IP_RECURSIVE: "on"
       KONG_MEM_CACHE_SIZE: 64m
       KONG_NGINX_WORKER_PROCESSES: auto
       KONG_TRACING_INSTRUMENTATIONS: all
