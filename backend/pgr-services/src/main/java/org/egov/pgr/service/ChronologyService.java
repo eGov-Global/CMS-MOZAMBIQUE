@@ -17,8 +17,10 @@ import org.egov.pgr.web.models.Service;
 import org.egov.pgr.web.models.ServiceWrapper;
 import org.egov.tracer.model.CustomException;
 import org.springframework.util.CollectionUtils;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.HashMap;
+import java.util.regex.Pattern;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -100,14 +102,22 @@ public class ChronologyService {
     private final PGRConfiguration config;
     private final MDMSUtils mdmsUtils;
     private final ObjectMapper mapper;
+    private final ComplaintAccessService complaintAccessService;
+
+    private static final Pattern BUSINESS_ID = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
+    // Tenant codes are dot-separated segments; real ones carry hyphens, underscores and capitals
+    // (mz.cabo-delgado, mz.Maputo), so only characters that could break the query are refused.
+    private static final Pattern TENANT_ID = Pattern.compile("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$");
 
     public ChronologyService(ServiceRequestRepository repository, PGRRepository pgrRepository,
-                             PGRConfiguration config, MDMSUtils mdmsUtils, ObjectMapper mapper) {
+                             PGRConfiguration config, MDMSUtils mdmsUtils, ObjectMapper mapper,
+                             ComplaintAccessService complaintAccessService) {
         this.repository = repository;
         this.pgrRepository = pgrRepository;
         this.config = config;
         this.mdmsUtils = mdmsUtils;
         this.mapper = mapper;
+        this.complaintAccessService = complaintAccessService;
     }
 
     public Object search(RequestInfo requestInfo, String tenantId, List<String> businessIds, Boolean history) {
@@ -125,14 +135,23 @@ public class ChronologyService {
         if (tenantId == null || tenantId.isBlank() || idSet.isEmpty())
             throw new CustomException("CHRONOLOGY_INVALID_REQUEST",
                     "tenantId and at least one businessId are required");
+        if (!TENANT_ID.matcher(tenantId).matches() || idSet.stream().anyMatch(id -> !BUSINESS_ID.matcher(id).matches()))
+            throw new CustomException("CHRONOLOGY_INVALID_REQUEST",
+                    "tenantId or businessIds carry characters a complaint id never has");
         String joinedIds = String.join(",", idSet);
 
-        StringBuilder url = new StringBuilder(config.getWfHost())
-                .append(config.getWfProcessInstanceSearchPath())
-                .append("?tenantId=").append(tenantId)
-                .append("&businessIds=").append(joinedIds);
+        // Built and encoded as proper query parameters — the raw values came from the
+        // caller and must not be able to smuggle extra parameters into the workflow call.
+        UriComponentsBuilder builder = UriComponentsBuilder
+                .fromHttpUrl(config.getWfHost() + config.getWfProcessInstanceSearchPath())
+                .queryParam("tenantId", tenantId)
+                .queryParam("businessIds", joinedIds);
         if (Boolean.TRUE.equals(history))
-            url.append("&history=true");
+            builder.queryParam("history", "true");
+        // egov-workflow-v2 pages at 10 rows by default: a long history, or an inbox batch of more
+        // than 10 complaints, would come back cut short. Same bound as the escalation lookup.
+        builder.queryParam("limit", EscalationService.PROCESS_HISTORY_LIMIT);
+        StringBuilder url = new StringBuilder(builder.build().encode().toUriString());
 
         Object wfResult = repository.fetchResult(url,
                 RequestInfoWrapper.builder().requestInfo(requestInfo).build());
@@ -175,8 +194,39 @@ public class ChronologyService {
                     new ComplaintContext(svc.getAccountId(), confidential, caseRelatedTo, viewer));
         }
 
-        filterForRequester(root, requestInfo, byBusinessId);
+        // With record-level authorization on, an employee reads only complaints inside their search
+        // scope or assigned to them; the employee filter below drops instances with no context.
+        if (complaintAccessService.isEnabled() && RequesterKind.of(requestInfo) == RequesterKind.EMPLOYEE) {
+            Set<String> readable = new HashSet<>(complaintAccessService.visibleServiceRequestIds(requestInfo, tenantId, idSet));
+            readable.addAll(assignedTo(root, requestInfo.getUserInfo().getUuid()));
+            byBusinessId.keySet().retainAll(readable);
+        }
+
+        filterForRequester(root, requestInfo, byBusinessId, complaintAccessService.isEnabled());
         return root;
+    }
+
+    /**
+     * Business ids whose returned instances route the complaint to {@code uuid}.
+     *
+     * <p>Deliberately wider than the {@code _update} rule, which accepts only the CURRENT assignee (or
+     * someone above them): reading the history is allowed to anyone a returned instance routed the
+     * complaint to, such as the officer it was escalated away from. Acting is not.
+     */
+    static Set<String> assignedTo(ObjectNode root, String uuid) {
+        Set<String> ids = new HashSet<>();
+        JsonNode instances = root.get("ProcessInstances");
+        if (uuid == null || instances == null || !instances.isArray())
+            return ids;
+        for (JsonNode pi : instances) {
+            JsonNode assignes = pi.get("assignes");
+            if (assignes == null || !assignes.isArray())
+                continue;
+            for (JsonNode a : assignes)
+                if (uuid.equals(a.path("uuid").asText(null)))
+                    ids.add(pi.path("businessId").asText(null));
+        }
+        return ids;
     }
 
     private ObjectNode emptyResponse() {
@@ -247,6 +297,17 @@ public class ChronologyService {
 
     static void filterForRequester(ObjectNode root, RequestInfo requestInfo,
                                    Map<String, ComplaintContext> contexts) {
+        filterForRequester(root, requestInfo, contexts, true);
+    }
+
+    /**
+     * @param dropUnmatchedForEmployees whether an employee loses instances with no complaint
+     *        context. Only with record-level authorization on, where a missing context means
+     *        "outside the caller's scope"; with it off, behaviour stays as before (a state vs
+     *        city tenant mismatch must not blank an inbox row or a timeline).
+     */
+    static void filterForRequester(ObjectNode root, RequestInfo requestInfo,
+                                   Map<String, ComplaintContext> contexts, boolean dropUnmatchedForEmployees) {
         JsonNode instancesNode = root.get("ProcessInstances");
         if (instancesNode == null || !instancesNode.isArray())
             return;
@@ -283,16 +344,26 @@ public class ChronologyService {
                 // identity is the one to show on a filing someone else submitted for them.
                 filterInstanceForComplainant(pi, contexts.get(businessId).accountId, requestInfo.getUserInfo().getName());
             }
+            if (root.has("totalCount"))
+                root.put("totalCount", instances.size());
             return;
         }
 
         // EMPLOYEE: full content; on confidential complaints, mask the
         // complainant's identity in the actor blocks unless the caller is
         // authorized for THAT complaint's template.
-        for (JsonNode n : instances) {
-            ObjectNode pi = (ObjectNode) n;
+        for (int i = instances.size() - 1; i >= 0; i--) {
+            ObjectNode pi = (ObjectNode) instances.get(i);
             ComplaintContext ctx = contexts.get(text(pi, "businessId"));
-            if (ctx == null || !ctx.confidential || ctx.viewerAuthorized)
+            if (ctx == null) {
+                // No PGR record behind this instance. With record-level authorization on that
+                // means it is outside the caller's scope: never return it. With it off, pass it
+                // through as before.
+                if (dropUnmatchedForEmployees)
+                    instances.remove(i);
+                continue;
+            }
+            if (!ctx.confidential || ctx.viewerAuthorized)
                 continue;
             if (ctx.accountId != null && ctx.accountId.equals(callerUuid))
                 continue; // the complainant browsing via an employee session keeps their own data
@@ -302,6 +373,8 @@ public class ChronologyService {
                 for (JsonNode a : assignes)
                     maskPersonIfComplainant(a, ctx.accountId);
         }
+        if (root.has("totalCount"))
+            root.put("totalCount", instances.size());
     }
 
     /**
