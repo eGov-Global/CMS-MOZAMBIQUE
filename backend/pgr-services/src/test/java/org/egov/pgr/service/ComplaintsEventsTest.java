@@ -60,6 +60,9 @@ public class ComplaintsEventsTest {
     @Mock
     private ComplaintAccessService complaintAccessService;
 
+    @Mock
+    private CitizenActionAssigneeService citizenActionAssigneeService;
+
     @InjectMocks
     private PGRService pgrService;
 

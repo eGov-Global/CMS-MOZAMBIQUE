@@ -401,6 +401,11 @@ public class PGRConfiguration {
     @Value("#{'${pgr.complaint.authorization.scoped.actions:REASSIGN}'.split(',')}")
     private List<String> complaintAuthorizationScopedActions;
 
+    // Citizen actions the server routes to an officer from the complaint's history (CCSD-2167),
+    // "ACTION:ROLE,...", e.g. "REOPEN:CMS_SUPERVISOR,RATE:CMS_CASE_MANAGER". Empty = off.
+    @Value("${pgr.citizen.action.assignee.roles:}")
+    private String citizenActionAssigneeRoles;
+
     @Value("${pgr.escalation.lock.connection.timeout.ms:30000}")
     private Long escalationLockConnectionTimeoutMs;
 
