@@ -101,7 +101,9 @@ public class ChronologyService {
     private final ComplaintAccessService complaintAccessService;
 
     private static final Pattern BUSINESS_ID = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
-    private static final Pattern TENANT_ID = Pattern.compile("^[a-z0-9]+(\\.[a-z0-9]+)*$");
+    // Tenant codes are dot-separated segments; real ones carry hyphens, underscores and capitals
+    // (mz.cabo-delgado, mz.Maputo), so only characters that could break the query are refused.
+    private static final Pattern TENANT_ID = Pattern.compile("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$");
 
     public ChronologyService(ServiceRequestRepository repository, PGRRepository pgrRepository,
                              PGRConfiguration config, MDMSUtils mdmsUtils, ObjectMapper mapper,
@@ -142,6 +144,9 @@ public class ChronologyService {
                 .queryParam("businessIds", joinedIds);
         if (Boolean.TRUE.equals(history))
             builder.queryParam("history", "true");
+        // egov-workflow-v2 pages at 10 rows by default: a long history, or an inbox batch of more
+        // than 10 complaints, would come back cut short. Same bound as the escalation lookup.
+        builder.queryParam("limit", EscalationService.PROCESS_HISTORY_LIMIT);
         StringBuilder url = new StringBuilder(builder.build().encode().toUriString());
 
         Object wfResult = repository.fetchResult(url,
@@ -193,7 +198,7 @@ public class ChronologyService {
             byBusinessId.keySet().retainAll(readable);
         }
 
-        filterForRequester(root, requestInfo, byBusinessId);
+        filterForRequester(root, requestInfo, byBusinessId, complaintAccessService.isEnabled());
         return root;
     }
 
@@ -288,6 +293,17 @@ public class ChronologyService {
 
     static void filterForRequester(ObjectNode root, RequestInfo requestInfo,
                                    Map<String, ComplaintContext> contexts) {
+        filterForRequester(root, requestInfo, contexts, true);
+    }
+
+    /**
+     * @param dropUnmatchedForEmployees whether an employee loses instances with no complaint
+     *        context. Only with record-level authorization on, where a missing context means
+     *        "outside the caller's scope"; with it off, behaviour stays as before (a state vs
+     *        city tenant mismatch must not blank an inbox row or a timeline).
+     */
+    static void filterForRequester(ObjectNode root, RequestInfo requestInfo,
+                                   Map<String, ComplaintContext> contexts, boolean dropUnmatchedForEmployees) {
         JsonNode instancesNode = root.get("ProcessInstances");
         if (instancesNode == null || !instancesNode.isArray())
             return;
@@ -334,10 +350,11 @@ public class ChronologyService {
             ObjectNode pi = (ObjectNode) instances.get(i);
             ComplaintContext ctx = contexts.get(text(pi, "businessId"));
             if (ctx == null) {
-                // No PGR record behind this instance (not one of the requested complaints,
-                // or outside the caller's scope with record-level authorization on) —
-                // never return it unfiltered.
-                instances.remove(i);
+                // No PGR record behind this instance. With record-level authorization on that
+                // means it is outside the caller's scope: never return it. With it off, pass it
+                // through as before.
+                if (dropUnmatchedForEmployees)
+                    instances.remove(i);
                 continue;
             }
             if (!ctx.confidential || ctx.viewerAuthorized)

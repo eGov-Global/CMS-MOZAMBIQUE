@@ -182,6 +182,13 @@ test("markEmployeeActive (called at login) resets the shared clock", () => {
   assert.strictEqual(local.getItem(LAST_ACTIVITY_KEY), "5000000");
 });
 
+test("markEmployeeActive with a user writes that user's own clock, the one the idle timer reads", () => {
+  const local = memStore();
+  markEmployeeActive(local, 6_000_000, "uuid-1");
+  assert.strictEqual(local.getItem(userActivityKey(LAST_ACTIVITY_KEY, "uuid-1")), "6000000");
+  assert.notStrictEqual(userActivityKey(LAST_ACTIVITY_KEY, "uuid-1"), LAST_ACTIVITY_KEY);
+});
+
 test("the shared store never throws on blocked storage", () => {
   const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
   const s = storageActivityStore(blocked);

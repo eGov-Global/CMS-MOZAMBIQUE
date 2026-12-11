@@ -402,7 +402,8 @@ public class PGRConfiguration {
     private List<String> complaintAuthorizationScopedActions;
 
     // Citizen actions the server routes to an officer from the complaint's history (CCSD-2167),
-    // "ACTION:ROLE,...", e.g. "REOPEN:CMS_SUPERVISOR,RATE:CMS_CASE_MANAGER". Empty = off.
+    // "ACTION:ROLE,...". application.properties ships "REOPEN:CMS_SUPERVISOR,RATE:CMS_CASE_MANAGER";
+    // empty turns routing off.
     @Value("${pgr.citizen.action.assignee.roles:}")
     private String citizenActionAssigneeRoles;
 

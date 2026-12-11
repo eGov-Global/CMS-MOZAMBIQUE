@@ -32,6 +32,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -358,14 +359,40 @@ class ChronologyServiceTest {
     }
 
     @Test
-    void employeeNeverReceivesInstancesWithoutAComplaintBehindThem() {
+    void withAuthorizationOnAnEmployeeNeverReceivesInstancesWithoutAComplaintBehindThem() {
         ObjectNode wfRoot = fixture();
         wfRoot.put("totalCount", wfRoot.get("ProcessInstances").size());
         ChronologyService svc = serviceWithMocks(wfRoot);
+        when(access.isEnabled()).thenReturn(true);
         when(pgr.getServiceWrappers(any(RequestSearchCriteria.class))).thenReturn(List.of()); // no PGR row for BID
         ObjectNode out = (ObjectNode) svc.search(requester("EMPLOYEE", OFFICER, "EMPLOYEE"), "nb", List.of(BID), true);
         assertEquals(0, out.get("ProcessInstances").size());
         assertEquals(0, out.get("totalCount").asInt());
+    }
+
+    @Test
+    void withAuthorizationOffAnUnmatchedInstanceStillReachesTheEmployee() {
+        // Flag off must behave as before #2846: a state vs city tenant mismatch between the
+        // workflow and the PGR lookup must not blank an inbox row or a timeline.
+        ObjectNode wfRoot = fixture();
+        int steps = wfRoot.get("ProcessInstances").size();
+        ChronologyService svc = serviceWithMocks(wfRoot);
+        when(access.isEnabled()).thenReturn(false);
+        when(pgr.getServiceWrappers(any(RequestSearchCriteria.class))).thenReturn(List.of());
+        ObjectNode out = (ObjectNode) svc.search(requester("EMPLOYEE", OFFICER, "EMPLOYEE"), "nb", List.of(BID), true);
+        assertEquals(steps, out.get("ProcessInstances").size());
+    }
+
+    @Test
+    void realTenantCodesAreAcceptedAndHistoryIsNotCutAtTheWorkflowDefaultPage() {
+        ChronologyService svc = serviceWithMocks(fixture());
+        when(pgr.getServiceWrappers(any(RequestSearchCriteria.class))).thenReturn(List.of());
+        for (String tenant : List.of("mz", "mz.ige", "mz.cabo-delgado", "mz.Maputo", "mz.cidade_de_maputo"))
+            svc.search(requester("EMPLOYEE", OFFICER, "EMPLOYEE"), tenant, List.of(BID), true);
+        ArgumentCaptor<StringBuilder> url = ArgumentCaptor.forClass(StringBuilder.class);
+        verify(wf, times(5)).fetchResult(url.capture(), any());
+        for (StringBuilder u : url.getAllValues())
+            assertTrue(u.toString().contains("limit=" + EscalationService.PROCESS_HISTORY_LIMIT), u.toString());
     }
 
     @Test
