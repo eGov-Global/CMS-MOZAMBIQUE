@@ -76,6 +76,10 @@ public class PGRService {
 
     private EscalationLockManager escalationLockManager;
 
+    private ComplaintAccessService complaintAccessService;
+
+    private CitizenActionAssigneeService citizenActionAssigneeService;
+
     @Autowired
     public PGRService(EnrichmentService enrichmentService, UserService userService, WorkflowService workflowService,
                       ServiceRequestValidator validator, Producer producer,
@@ -88,7 +92,9 @@ public class PGRService {
                       SearchAccessPolicyService searchAccessPolicyService,
                       FieldVisibilityService fieldVisibilityService,
                       EscalationService escalationService,
-                      EscalationLockManager escalationLockManager) {
+                      EscalationLockManager escalationLockManager,
+                      ComplaintAccessService complaintAccessService,
+                      CitizenActionAssigneeService citizenActionAssigneeService) {
         this.enrichmentService = enrichmentService;
         this.userService = userService;
         this.workflowService = workflowService;
@@ -107,6 +113,8 @@ public class PGRService {
         this.fieldVisibilityService = fieldVisibilityService;
         this.escalationService = escalationService;
         this.escalationLockManager = escalationLockManager;
+        this.complaintAccessService = complaintAccessService;
+        this.citizenActionAssigneeService = citizenActionAssigneeService;
     }
 
 
@@ -270,6 +278,8 @@ public class PGRService {
         String fromState = request.getService().getApplicationStatus();
         Object mdmsData = mdmsUtils.mDMSCall(request);
         Service persistedService = validator.validateUpdate(request, mdmsData);
+        complaintAccessService.authorizeUpdate(request, persistedService);
+        citizenActionAssigneeService.assign(request, persistedService);
         fromState = persistedService.getApplicationStatus();
         if (automaticEscalation) {
             escalationService.prepareUpdate(request, persistedService, true);
