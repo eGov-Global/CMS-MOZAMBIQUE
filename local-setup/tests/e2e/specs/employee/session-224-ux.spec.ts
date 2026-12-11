@@ -37,6 +37,24 @@ const warningDialog = (page: Page) => page.getByText('Are you still there?');
 
 /** Fills the login card on the page we are already on (keeps its ?reason&from). */
 async function signInHere(page: Page) {
+  // Mozambique's login card: id-addressed fields, an institution picker and a
+  // privacy checkbox drawn over the input, so it is clicked through the DOM.
+  const mozUser = page.locator('#emp-username');
+  await mozUser.or(page.getByRole('textbox', { name: 'User Name' })).first().waitFor({ timeout: 45_000 });
+  if (await mozUser.count()) {
+    await mozUser.fill(USER);
+    await page.locator('#emp-password').fill(PASS);
+    const institution = page.locator('#emp-city');
+    if (await institution.count()) {
+      await institution.click();
+      await page.locator('[role="option"]').first().click();
+    }
+    if (await page.locator('#privacy-component-check').count())
+      await page.evaluate(() => (document.querySelector('#privacy-component-check') as HTMLElement).click());
+    await page.locator('button[type="submit"]').first().click();
+    await page.waitForURL((u) => u.toString().includes('/employee') && !onSignInScreen(u.toString()), { timeout: 60_000 });
+    return;
+  }
   await page.getByRole('textbox', { name: 'User Name' }).fill(USER, { timeout: 45_000 });
   await page.getByRole('textbox', { name: 'Password' }).fill(PASS);
   const consent = page.getByRole('checkbox').first();

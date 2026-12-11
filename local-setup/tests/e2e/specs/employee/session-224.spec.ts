@@ -57,6 +57,24 @@ async function expectSentToSignIn(page: Page, timeout = 30_000) {
  */
 async function loginViaForm(page: Page) {
   await page.goto(`${BASE_URL}/digit-ui/employee/user/login`, { waitUntil: 'domcontentloaded' });
+  // Mozambique's login card: id-addressed fields, an institution picker and a
+  // privacy checkbox drawn over the input, so it is clicked through the DOM.
+  const mozUser = page.locator('#emp-username');
+  await mozUser.or(page.getByRole('textbox', { name: 'User Name' })).first().waitFor({ timeout: 45_000 });
+  if (await mozUser.count()) {
+    await mozUser.fill(USER);
+    await page.locator('#emp-password').fill(PASS);
+    const institution = page.locator('#emp-city');
+    if (await institution.count()) {
+      await institution.click();
+      await page.locator('[role="option"]').first().click();
+    }
+    if (await page.locator('#privacy-component-check').count())
+      await page.evaluate(() => (document.querySelector('#privacy-component-check') as HTMLElement).click());
+    await page.locator('button[type="submit"]').first().click();
+    await page.waitForURL((u) => u.toString().includes('/employee') && !onSignInScreen(u.toString()), { timeout: 60_000 });
+    return;
+  }
   await page.getByRole('textbox', { name: 'User Name' }).fill(USER, { timeout: 45_000 });
   await page.getByRole('textbox', { name: 'Password' }).fill(PASS);
   // Privacy consent is a custom-drawn checkbox: click it like a user does.
@@ -201,8 +219,13 @@ test.describe('#224 idle logout', () => {
     await expectSignedIn(page);
     // As if the tab was closed 20 minutes ago and brought back (Ctrl+Shift+T):
     // the browser restores the tab's sessionStorage, but the shared last-activity
-    // time is 20 minutes old.
-    await page.evaluate(() => localStorage.setItem('Digit.EmployeeLastActivity', String(Date.now() - 20 * 60 * 1000)));
+    // time is 20 minutes old. The clock is per user since #235
+    // (Digit.EmployeeLastActivity.<user>), so age every employee clock key.
+    await page.evaluate(() => {
+      const old = String(Date.now() - 20 * 60 * 1000);
+      const keys = Object.keys(localStorage).filter((k) => k.startsWith('Digit.EmployeeLastActivity'));
+      for (const k of keys.length ? keys : ['Digit.EmployeeLastActivity']) localStorage.setItem(k, old);
+    });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expectSentToSignIn(page);
   });
