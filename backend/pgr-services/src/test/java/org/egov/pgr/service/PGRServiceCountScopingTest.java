@@ -61,6 +61,7 @@ public class PGRServiceCountScopingTest {
     @Mock private FieldVisibilityService fieldVisibilityService;
     @Mock private EscalationService escalationService;
     @Mock private EscalationLockManager escalationLockManager;
+    @Mock private ComplaintAccessService complaintAccessService;
 
     private PGRService pgrService;
 
@@ -71,7 +72,7 @@ public class PGRServiceCountScopingTest {
                 complaintDomainEventService, pgrUtils, extendedAttributesValidationService,
                 encryptionDecryptionService, employeeDepartmentScopeService, employeeJurisdictionScopeService,
                 searchAccessPolicyService, fieldVisibilityService,
-                escalationService, escalationLockManager);
+                escalationService, escalationLockManager, complaintAccessService);
     }
 
     private RequestInfo requestInfo() {
