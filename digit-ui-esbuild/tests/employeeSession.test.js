@@ -67,11 +67,15 @@ test("employee login: non-secret preferences (tenant, language) still persist", 
   assert.strictEqual(local.getItem("locale"), "sw_KE");
 });
 
-test("employee login: resets the idle clock shared by the employee's tabs (a timestamp, no credential)", () => {
+test("employee login: resets this employee's own idle clock, the one the idle timer reads (a timestamp, no credential)", () => {
   const local = store({ "Digit.EmployeeLastActivity": "1" });
   const before = Date.now();
   saveEmployeeLogin({ tab: store(), local, userObject: EMPLOYEE, token: "emp-tok", locale: "en_IN" });
-  const t = Number(local.getItem("Digit.EmployeeLastActivity"));
+  // #235: the clock is per user (Digit.EmployeeLastActivity.<hash of the uuid>), never the uuid itself.
+  const own = Object.entries(local.dump()).filter(([k]) => k.startsWith("Digit.EmployeeLastActivity."));
+  assert.strictEqual(own.length, 1, "exactly one per-user clock is written");
+  assert.ok(!own[0][0].includes(EMPLOYEE.uuid), "the key carries a hash, not the uuid");
+  const t = Number(own[0][1]);
   assert.ok(t >= before && t <= Date.now(), "login counts as activity, so a new session never starts out stale");
 });
 
@@ -133,6 +137,11 @@ test("new tab: a citizen is not restored from localStorage either", () => {
   assert.strictEqual(boot.userType, "citizen");
   assert.strictEqual(boot.user.access_token, null);
   assert.strictEqual(boot.user.info, null);
+});
+
+test("new tab on an employee page starts as an employee, on a citizen page as a citizen", () => {
+  assert.strictEqual(bootUserFromLocal(store(), "/digit-ui/employee/pgr/inbox-v2").userType, "employee");
+  assert.strictEqual(bootUserFromLocal(store(), "/digit-ui/citizen/pgr/complaints").userType, "citizen");
 });
 
 test("new tab: a fresh browser keeps the old empty-session shape", () => {

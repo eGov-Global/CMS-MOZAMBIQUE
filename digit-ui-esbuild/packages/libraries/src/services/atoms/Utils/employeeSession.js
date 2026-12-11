@@ -84,9 +84,9 @@ export const saveEmployeeLogin = ({ tab, local, userObject, token, locale }) => 
   tab.setItem("Employee.user-info", JSON.stringify(userObject));
 
   purgeLegacyEmployeeAuth(local);
-  // A login is activity: the idle-logout clock (shared by the employee's tabs)
-  // starts from now, not from whatever an earlier session left behind.
-  markEmployeeActive(local);
+  // A login is activity: this employee's idle-logout clock (shared by their
+  // tabs) starts from now, not from whatever an earlier session left behind.
+  markEmployeeActive(local, Date.now(), userObject?.uuid);
 };
 
 /**
@@ -95,14 +95,9 @@ export const saveEmployeeLogin = ({ tab, local, userObject, token, locale }) => 
  * a new tab asks for it again. Only the user type is worked out as before, and
  * the shape matches what app start-up wrote before this change.
  */
-export const bootUserFromLocal = (local) => {
-  const read = (key) => {
-    try {
-      return parse(local.getItem(key));
-    } catch (e) {
-      return null;
-    }
-  };
-  const userType = read("token") === read("Citizen.token") ? "citizen" : "employee";
+export const bootUserFromLocal = (local, pathname = typeof window !== "undefined" ? window?.location?.pathname : "") => {
+  // From the address, as UserService.logout does: app start-up purges every
+  // stored token before this runs, so the tokens can no longer tell the two apart.
+  const userType = (pathname || "").split("/").includes("employee") ? "employee" : "citizen";
   return { userType, user: { token: null, access_token: null, info: null } };
 };

@@ -117,8 +117,12 @@ export const storageActivityStore = (storage, key = LAST_ACTIVITY_KEY) => ({
   },
 });
 
-/** Records "the employee is active now" — called at login so a new session never starts out stale. */
-export const markEmployeeActive = (storage, now = Date.now()) => storageActivityStore(storage).write(now);
+/**
+ * Records "the employee is active now" — called at login so a new session never starts out stale.
+ * Written under the user's own clock key (userActivityKey, #235), the one IdleLogout reads.
+ */
+export const markEmployeeActive = (storage, now = Date.now(), userId = null) =>
+  storageActivityStore(storage, userActivityKey(LAST_ACTIVITY_KEY, userId)).write(now);
 
 export const DEFAULT_EMPLOYEE_IDLE_WARNING_SECONDS = 60;
 
