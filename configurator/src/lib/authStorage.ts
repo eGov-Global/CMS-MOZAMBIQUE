@@ -12,13 +12,39 @@
  */
 export const AUTH_STORAGE_KEY = 'crs-auth-state';
 
+/**
+ * The saved login without the user's contact details. Nothing restored from it
+ * needs them (the server takes the user from the token), so the tab never
+ * holds the admin's mobile number or email in clear text. Null when the value
+ * is not a login this app wrote: such a value is not kept at all.
+ */
+export function withoutContactDetails(json: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const login = parsed as { user?: Record<string, unknown> };
+  if (login.user && typeof login.user === 'object') {
+    const user = { ...login.user };
+    delete user.mobileNumber;
+    delete user.emailId;
+    if ('email' in user) user.email = '';
+    login.user = user;
+  }
+  return JSON.stringify(login);
+}
+
 /** Reads this tab's saved login (raw JSON), adopting an older build's copy once. */
 export function readSavedAuth(): string | null {
   try {
     const legacy = localStorage.getItem(AUTH_STORAGE_KEY);
     if (legacy !== null) {
       localStorage.removeItem(AUTH_STORAGE_KEY);
-      if (sessionStorage.getItem(AUTH_STORAGE_KEY) === null) sessionStorage.setItem(AUTH_STORAGE_KEY, legacy);
+      const adopted = withoutContactDetails(legacy);
+      if (adopted !== null && sessionStorage.getItem(AUTH_STORAGE_KEY) === null) sessionStorage.setItem(AUTH_STORAGE_KEY, adopted);
     }
   } catch {
     /* storage blocked: nothing to move */
@@ -32,8 +58,10 @@ export function readSavedAuth(): string | null {
 
 /** Saves this tab's login. Never throws: a full or blocked store must not break the app. */
 export function saveAuth(json: string): void {
+  const login = withoutContactDetails(json);
+  if (login === null) return;
   try {
-    sessionStorage.setItem(AUTH_STORAGE_KEY, json);
+    sessionStorage.setItem(AUTH_STORAGE_KEY, login);
   } catch {
     /* storage blocked: the login lasts until reload */
   }
