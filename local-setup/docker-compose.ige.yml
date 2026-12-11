@@ -8,7 +8,7 @@ services:
   pgr-services:
     environment:
       # Mozambique intake channels (docs/mozambique-customizations.md).
-      ALLOWED_SOURCE: "whatsapp,web,mobile,RB Bot,email,inperson,letter,linhaverde"
+      ALLOWED_SOURCE: "whatsapp,web,mobile,RB Bot,email,inperson,letter,linhaverde,portal-cidadao"
       # Department/jurisdiction scoping moved to the v2.12.1 policy on the /pgr-services/v2/request/_search
       # action (resource.complaint.scope) — see local-setup/upgrade/tenant/mz/search-scope.json.
       # The playbook only rewrites the map KEY (pg -> state_root); the URL must be set here.
