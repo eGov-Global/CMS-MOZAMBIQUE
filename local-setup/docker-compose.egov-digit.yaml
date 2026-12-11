@@ -677,7 +677,7 @@ services:
     # Bumped to the 2.12 core-services merge (87e13fe), which includes
     # the Digit-Core #1354 _generatekey fix previously carried via the
     # :generatekey-endpoint preview pin.
-    image: egovio/egov-enc-service:2.12-87e13fe
+    image: egovio/egov-enc-service:v2.9.4-6a8fbc0
     container_name: egov-enc-service
     depends_on:
       egov-mdms-service:
@@ -725,7 +725,7 @@ services:
       EGOV_MDMS_SEARCH_ENDPOINT: /mdms-v2/v1/_search
       EGOV_STATE_LEVEL_TENANT_ID: pg
       STATE_LEVEL_TENANT_ID: pg.citya
-      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
     ports:
     - "${BIND_IP:-127.0.0.1}:11234:1234"
     healthcheck:
@@ -742,7 +742,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/mdms-v2:maven-jdk21-f3a7c13
+    image: egovio/mdms-v2:v2.9.4-6a8fbc0
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -771,7 +771,7 @@ services:
       OTEL_SERVICE_NAME: mdms-backend
       OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER:-otlp}
       OTEL_LOGS_EXPORTER: none
-      JAVA_TOOL_OPTIONS: -Xms512m -Xmx1024m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx768m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
     healthcheck:
       # egovio/mdms-v2:maven-jdk21-f3a7c13 is the standard Alpine/Temurin build (real shell +
       # wget) — unlike the earlier mdms-count-api-3ac4f8e distroless build, this image can
@@ -815,7 +815,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-idgen:maven-jdk21-9f83afb
+    image: egovio/egov-idgen:v2.9.4-6a8fbc0
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -854,7 +854,7 @@ services:
       OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER:-otlp}
       OTEL_LOGS_EXPORTER: none
       MANAGEMENT_HEALTH_DB_ENABLED: 'false'
-      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8088/egov-idgen/health >/dev/null 2>&1 || exit 1"]
       interval: 30s
@@ -877,7 +877,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/audit-service:v2.9.2-4a60f20
+    image: egovio/audit-service:v2.9.4-6a8fbc0
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -887,6 +887,7 @@ services:
         condition: service_healthy
     environment:
       JAVA_OPTS: "-Xms64m -Xmx128m"
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx128m"
       SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/egov
       SPRING_DATASOURCE_USERNAME: egov
@@ -1026,7 +1027,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-workflow-v2:2.12-87e13fe
+    image: egovio/egov-workflow-v2:v2.9.4-6a8fbc0
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -1077,7 +1078,7 @@ services:
       #   egov.wf.max.limit=100     →  EGOV_WF_MAX_LIMIT
       EGOV_WF_DEFAULT_LIMIT: '200'
       EGOV_WF_MAX_LIMIT: '200'
-      JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx768m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8109/egov-workflow-v2/health >/dev/null 2>&1 || exit 1"]
       interval: 30s
@@ -1115,7 +1116,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-localization:2.12-87e13fe
+    image: egovio/egov-localization:v2.9.4-6a8fbc0
     container_name: egov-localization
     depends_on:
       pgbouncer:
@@ -1150,6 +1151,7 @@ services:
       OTEL_LOGS_EXPORTER: none
       SPRING_THREADS_VIRTUAL_ENABLED: 'true'
       JAVA_OPTS: -Xms128m -Xmx512m
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m
     ports:
     - "${BIND_IP:-127.0.0.1}:18096:8096"
     healthcheck:
@@ -1171,7 +1173,7 @@ services:
     # which breaks the currently-deployed UI's locality/address search
     # (NullPointerException on boundaryRelationshipSearchCriteria). Holding
     # this pin until that's resolved.
-    image: egovio/boundary-service:maven-jdk21-9f83afb
+    image: egovio/boundary-service:v2.9.4-6a8fbc0
     container_name: boundary-service
     depends_on:
       pgbouncer:
@@ -1232,13 +1234,13 @@ services:
     # the pgr-services image param below.
     #
     # TODO(before merging #1441 to master): the default below
-    # (egovio/egov-accesscontrol:abac-changes-cb6a372) is a per-feature-branch build —
+    # (egovio/egov-accesscontrol:abac-changes-6ecd37f) is a per-feature-branch build —
     # it carries the /access/v1/actions/mdms/_get endpoint this PR's ABAC engine
     # depends on (verified live: pg tenant, 2026-08-18), but it is NOT a permanent
     # release tag. If the abac-changes branch is deleted / the image is pruned, this
     # default silently breaks every fresh `docker compose pull` on master. Retag to a
     # stable release build carrying the same endpoint before merge (#1441 review).
-    image: ${ACCESSCONTROL_IMAGE:-egovio/egov-accesscontrol:abac-changes-cb6a372}
+    image: ${ACCESSCONTROL_IMAGE:-egovio/egov-accesscontrol:abac-changes-6ecd37f}
     container_name: egov-accesscontrol
     depends_on:
       pgbouncer:
@@ -1273,7 +1275,7 @@ services:
       JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
     ports:
     - "${BIND_IP:-127.0.0.1}:18090:8090"
-    # No healthcheck: both the pinned default (egovio/egov-accesscontrol:abac-changes-cb6a372)
+    # No healthcheck: both the pinned default (egovio/egov-accesscontrol:abac-changes-6ecd37f)
     # and the abac-local build are minimal/distroless images with no shell and no wget/curl —
     # confirmed by `docker exec`ing each of /bin/sh, wget, curl, ls, all of which fail with
     # "executable file not found in $PATH". Docker/Compose healthchecks always exec a command
@@ -1290,7 +1292,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-persister:maven-jdk21-9f83afb
+    image: egovio/egov-persister:v2.9.4-6a8fbc0
     container_name: egov-persister
     depends_on:
       pgbouncer:
@@ -1343,7 +1345,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-filestore:maven-jdk21-9f83afb
+    image: egovio/egov-filestore:v2.9.4-6a8fbc0
     container_name: egov-filestore
     depends_on:
       pgbouncer:
@@ -1377,7 +1379,7 @@ services:
       OTEL_SERVICE_NAME: egov-filestore
       OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER:-otlp}
       OTEL_LOGS_EXPORTER: none
-      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx1024m -javaagent:/otel/opentelemetry-javaagent.jar ${MAC_JVM_OPTS:-}
       # MinIO/S3 storage (local S3-compatible storage for dev)
       ISS3ENABLED: 'true'
       MINIO_URL: http://minio:9000
@@ -1575,7 +1577,7 @@ services:
     # a tenant opts in with `hrms_dev_mode: true` in host_vars (rendered into
     # .env by digit.env.j2). Turn it on for a box you are actively onboarding
     # employees onto through those wizards; leave it off otherwise.
-    image: egovio/egov-hrms:2.12-beta-dd641a6
+    image: egovio/egov-hrms:2.12.1-e7c8462
     container_name: egov-hrms
     depends_on:
       pgbouncer:
@@ -1740,7 +1742,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-otp:v2.9.2-4a60f20
+    image: egovio/egov-otp:v2.9.4-6a8fbc0
     container_name: egov-otp
     profiles: [otp]
     depends_on:
@@ -1784,7 +1786,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/user-otp:master-e22c7c5
+    image: egovio/user-otp:v2.9.4-6a8fbc0
     container_name: user-otp
     profiles: [otp]
     depends_on:
@@ -1830,7 +1832,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-notification-sms:master-e22c7c5
+    image: egovio/egov-notification-sms:v2.9.4-6a8fbc0
     container_name: egov-notification-sms
     profiles: [otp]
     depends_on:
@@ -2001,7 +2003,7 @@ services:
     # Hardening: no capabilities, no privilege escalation (see file header).
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    image: egovio/egov-url-shortening:maven-jdk21-983e8b2
+    image: egovio/egov-url-shortening:v2.9.4-6a8fbc0
     container_name: egov-url-shortening
     restart: unless-stopped
     depends_on:
@@ -2026,6 +2028,7 @@ services:
       SPRING_FLYWAY_USER: egov
       SPRING_FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:-egov123}
       JAVA_OPTS: '-Xmx96m -Xms96m'
+      JAVA_TOOL_OPTIONS: '-Xmx96m -Xms96m'
     networks:
       - egov-network
 
