@@ -9,8 +9,9 @@
 // Now the credentials go to sessionStorage, which belongs to one tab and is
 // cleared when it closes; a new tab or a new visit asks for the OTP again.
 // Non-secret preferences (city, language) stay in localStorage so the next
-// login still opens in the right city and language. There is no idle sign-out
-// for citizens: a citizen filling a complaint is never cut off mid-form.
+// login still opens in the right city and language. Idle citizens are signed
+// out too (the CITIZEN profile in idleTimer.js); the complaint draft is kept and
+// restored after the next sign-in.
 // Keycloak mode has its own adapter and is not covered here.
 
 import { parse, isCitizen } from "./employeeSession";
