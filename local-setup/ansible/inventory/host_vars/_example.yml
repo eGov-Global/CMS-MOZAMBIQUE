@@ -604,6 +604,7 @@ pgr_notification_config_driven: false
 # Custom image pins (built+pushed to the VPC registry 10.0.0.4:5000 by CI).
 # Leave unset to keep the published preview / local-build defaults.
 # pgr_services_image:  "10.0.0.4:5000/egovio/pgr-services:notif-config-<sha>"
+# pgr_services_db_image: "10.0.0.4:5000/egovio/pgr-services-db:notif-config-<sha>"   # same tag as pgr_services_image
 # novu_bridge_image:   "10.0.0.4:5000/egovio/novu-bridge:passthrough-<sha>"
 
 # NOTE: `build_novu_bridge` and `build_pgr_services` used to be listed here.
