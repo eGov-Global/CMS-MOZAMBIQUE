@@ -8,6 +8,8 @@ import org.egov.pgr.policy.PgrSearchScope;
 import org.egov.pgr.policy.SearchAccessPolicyService;
 import org.egov.pgr.producer.Producer;
 import org.egov.pgr.repository.PGRRepository;
+import org.egov.pgr.service.ComplaintAccessService;
+import org.egov.pgr.service.CitizenActionAssigneeService;
 import org.egov.pgr.util.MDMSUtils;
 import org.egov.pgr.util.PGRUtils;
 import org.egov.pgr.validator.ServiceRequestValidator;
@@ -67,6 +69,8 @@ public class PGRServiceOwnFilingsTest {
     @Mock private FieldVisibilityService fieldVisibilityService;
     @Mock private EscalationService escalationService;
     @Mock private EscalationLockManager escalationLockManager;
+    @Mock private ComplaintAccessService complaintAccessService;
+    @Mock private CitizenActionAssigneeService citizenActionAssigneeService;
 
     private PGRService pgrService;
 
@@ -77,7 +81,8 @@ public class PGRServiceOwnFilingsTest {
                 complaintDomainEventService, pgrUtils, extendedAttributesValidationService,
                 encryptionDecryptionService, employeeDepartmentScopeService, employeeJurisdictionScopeService,
                 searchAccessPolicyService, fieldVisibilityService,
-                escalationService, escalationLockManager);
+                escalationService, escalationLockManager,
+                complaintAccessService, citizenActionAssigneeService);
         when(searchAccessPolicyService.resolveScope(any(), any(), anyInt())).thenReturn(DEPARTMENT_SCOPE);
         // The older opt-in filters let the search through (their caller holds no scoped role).
         when(employeeDepartmentScopeService.applyScope(any(), any(), any())).thenReturn(true);
