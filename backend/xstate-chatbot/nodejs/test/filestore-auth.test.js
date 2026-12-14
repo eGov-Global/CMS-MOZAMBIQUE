@@ -71,3 +71,29 @@ test('other errors are not retried', async () => {
   );
   assert.strictEqual(calls, 1);
 });
+
+test('an upload retried after a 401 sends a new body with the file', async () => {
+  stubLogin(['stale', 'fresh']);
+  const axios = require('axios');
+  const twilio = require('../src/channel/twilio');
+  const realPost = axios.post;
+  const forms = [];
+  axios.post = async (url, form) => {
+    forms.push(form);
+    if (forms.length === 1) {
+      const e = new Error('Request failed with status code 401');
+      e.response = { status: 401 };
+      throw e;
+    }
+    return { status: 201, data: { files: [{ fileStoreId: 'fs-1' }] } };
+  };
+  try {
+    const id = await twilio.fileStoreAPICall('a.jpg', Buffer.from('photo-bytes'), 'image/jpeg', 'mz');
+    assert.strictEqual(id, 'fs-1');
+    assert.strictEqual(forms.length, 2);
+    assert.notStrictEqual(forms[0], forms[1]);
+    assert.match(forms[1].getBuffer().toString(), /photo-bytes/);
+  } finally {
+    axios.post = realPost;
+  }
+});

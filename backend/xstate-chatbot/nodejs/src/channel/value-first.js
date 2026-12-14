@@ -71,21 +71,21 @@ class ValueFirstWhatsAppProvider {
       config.egovServices.egovServicesHost +
       config.egovServices.egovFilestoreServiceUploadEndpoint;
     url = url + "&tenantId=" + (tenantId || config.rootTenantId);
-    var form = new FormData();
-    form.append("file", fileData, {
-      filename: fileName,
-      contentType: "image/jpg",
-    });
-    // Filestore needs a login (VAPT #223): service-account token.
-    let response = await withFilestoreAuth((auth) =>
-      axios.post(url, form, {
+		
+    let response = await withFilestoreAuth((auth) => {
+      const form = new FormData();
+      form.append("file", fileData, {
+        filename: fileName,
+        contentType: "image/jpg",
+      });
+      return axios.post(url, form, {
         headers: {
           ...form.getHeaders(),
           ...auth,
         },
-      }),
-    );
-
+      });
+    });
+		
     var filestore = response.data;
     return filestore["files"][0]["fileStoreId"];
   }

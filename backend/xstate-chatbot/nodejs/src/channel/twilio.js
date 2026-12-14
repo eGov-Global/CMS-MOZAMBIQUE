@@ -43,20 +43,21 @@ class TwilioWhatsAppProvider {
     async fileStoreAPICall(fileName, fileData, contentType = null, tenantId = null, cancelToken) {
         var url = config.egovServices.egovServicesHost + config.egovServices.egovFilestoreServiceUploadEndpoint;
         url = url + '&tenantId=' + (tenantId || config.rootTenantId);
-        var form = new FormData();
-        form.append("file", fileData, {
-            filename: fileName,
-            contentType: mediaTypes.filestoreContentType(fileName) || contentType || 'application/octet-stream'
+
+        const response = await withFilestoreAuth((auth) => {
+            const form = new FormData();
+            form.append("file", fileData, {
+                filename: fileName,
+                contentType: mediaTypes.filestoreContentType(fileName) || contentType || 'application/octet-stream'
+            });
+            return axios.post(url, form, {
+                cancelToken,
+                headers: {
+                    ...form.getHeaders(),
+                    ...auth
+                }
+            });
         });
-        
-        // Filestore needs a login (VAPT #223): service-account token.
-        const response = await withFilestoreAuth((auth) => axios.post(url, form, {
-            cancelToken,
-            headers: {
-                ...form.getHeaders(),
-                ...auth
-            }
-        }));
 
         var filestore = response.data;
         return filestore['files'][0]['fileStoreId'];
