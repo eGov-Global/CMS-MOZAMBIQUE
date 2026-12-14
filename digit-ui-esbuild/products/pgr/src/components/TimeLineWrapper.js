@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { PopUp, Timeline, TimelineMolecule, Loader } from '@egovernments/digit-ui-components';
 import { convertEpochFormateToDate } from '../utils';
 import { parseFilestoreEntry } from '../utils/attachmentKind';
-import { chatbotFiler } from '../utils/chatbotFiler';
+import { applyRowFiler } from '../utils/applyRowFiler';
 
 // NOTE: no useMyContext() here — the citizen route tree has no MyContext
 // provider, and this wrapper renders on BOTH citizen and employee details.
@@ -56,9 +56,7 @@ const isCitizenActor = (person) =>
 // role, and classifying them as "citizen" leaked internal comments and
 // employee identities onto the citizen timeline. Role check is only the
 // fallback when no uuid is available.
-// complaintSource — the complaint's service.source; the APPLY row shows the
-// complainant instead of its recorded actor only on a chatbot filing.
-const TimelineWrapper = ({ businessId, isWorkFlowLoading, workflowData, labelPrefix = "", currentStateChildren = null, maskConfidential = false, maskEmployeeContacts = false, hideEmployeeContacts = false, hideInternalNotes = false, complainantUuid = null, complainant = null, complaintSource = null }) => {
+const TimelineWrapper = ({ businessId, isWorkFlowLoading, workflowData, labelPrefix = "", currentStateChildren = null, maskConfidential = false, maskEmployeeContacts = false, hideEmployeeContacts = false, hideInternalNotes = false, complainantUuid = null, complainant = null }) => {
     const { t } = useTranslation();
     const translateOr = (key, fallback) => {
         const value = t(key);
@@ -276,7 +274,7 @@ const TimelineWrapper = ({ businessId, isWorkFlowLoading, workflowData, labelPre
                 // otherwise) — see the prop doc above for why role alone lies.
                 const isComplainant = (person) =>
                   complainantUuid && person?.uuid ? person.uuid === complainantUuid : isCitizenActor(person);
-                const filer = chatbotFiler(instance, { complaintSource, complainant, complainantUuid, isComplainant, citizenLabel });
+                const filer = applyRowFiler(instance, { complainant, complainantUuid, isComplainant, citizenLabel });
                 const personRecord = filer || (isAssigningAction(instance?.action) ? assignee : instance?.assigner);
                 const isEmployeeActor = personRecord && !isComplainant(personRecord);
                 // On the citizen's timeline, only the closing entry (and the
@@ -340,7 +338,7 @@ const TimelineWrapper = ({ businessId, isWorkFlowLoading, workflowData, labelPre
             });
             setTimelineSteps(steps);
         }
-    }, [workflowData, complainant, complainantUuid, complaintSource]);
+    }, [workflowData, complainant, complainantUuid]);
 
     return (
         isWorkFlowLoading ? <Loader /> :
