@@ -67,6 +67,8 @@ class PGRServiceTest {
     @Mock private EscalationLockManager escalationLockManager;
     @Mock private EmployeeDepartmentScopeService employeeDepartmentScopeService;
     @Mock private EmployeeJurisdictionScopeService employeeJurisdictionScopeService;
+    @Mock private ComplaintAccessService complaintAccessService;
+    @Mock private CitizenActionAssigneeService citizenActionAssigneeService;
 
     private PGRService pgrService;
 
@@ -77,7 +79,7 @@ class PGRServiceTest {
                 config, repository, mdmsUtils, complaintDomainEventService, pgrUtils,
                 extendedAttributesValidationService, encryptionDecryptionService,
                 employeeDepartmentScopeService, employeeJurisdictionScopeService, searchAccessPolicyService,
-                fieldVisibilityService, escalationService, escalationLockManager);
+                fieldVisibilityService, escalationService, escalationLockManager, complaintAccessService, citizenActionAssigneeService);
         // Department/jurisdiction scoping is opt-in per deployment and covered by its own tests;
         // leave criteria untouched here so these tests exercise only the access-policy scope.
         when(employeeDepartmentScopeService.applyScope(any(), any(), any())).thenReturn(true);

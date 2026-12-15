@@ -6,6 +6,7 @@ var FormData = require("form-data");
 const mediaTypes = require('../media-types');
 const { maskMobile, summarizeInbound } = require('../privacy');
 const { isValidTwilioSignature } = require('./twilio-signature');
+const { withFilestoreAuth } = require('./filestore-auth');
 
 // The only host inbound media is fetched from, and the only path shape accepted
 // on it. See twilioMediaUrl below.
@@ -42,17 +43,20 @@ class TwilioWhatsAppProvider {
     async fileStoreAPICall(fileName, fileData, contentType = null, tenantId = null, cancelToken) {
         var url = config.egovServices.egovServicesHost + config.egovServices.egovFilestoreServiceUploadEndpoint;
         url = url + '&tenantId=' + (tenantId || config.rootTenantId);
-        var form = new FormData();
-        form.append("file", fileData, {
-            filename: fileName,
-            contentType: mediaTypes.filestoreContentType(fileName) || contentType || 'application/octet-stream'
-        });
-        
-        const response = await axios.post(url, form, {
-            cancelToken,
-            headers: {
-                ...form.getHeaders()
-            }
+
+        const response = await withFilestoreAuth((auth) => {
+            const form = new FormData();
+            form.append("file", fileData, {
+                filename: fileName,
+                contentType: mediaTypes.filestoreContentType(fileName) || contentType || 'application/octet-stream'
+            });
+            return axios.post(url, form, {
+                cancelToken,
+                headers: {
+                    ...form.getHeaders(),
+                    ...auth
+                }
+            });
         });
 
         var filestore = response.data;
@@ -118,7 +122,9 @@ class TwilioWhatsAppProvider {
         }
         
         try {
-            let response = await fetch(url, { ...options, timeout: config.timeouts.request });
+            // Filestore needs a login (VAPT #223): service-account token.
+            let response = await withFilestoreAuth((auth) =>
+                fetch(url, { ...options, headers: { ...options.headers, ...auth }, timeout: config.timeouts.request }));
             
             if (!response.ok) {
                 console.error("Twilio - Filestore API error:", response.status, response.statusText);
@@ -459,7 +465,11 @@ class TwilioWhatsAppProvider {
         const reformattedMessage = {
             message: {
                 input: inputFromType,
-                type: inputType
+                type: inputType,
+                // the message whose button or list item was tapped
+                ...(inputType === INPUT_TYPES.BUTTON && requestBody.OriginalRepliedMessageSid
+                    ? { repliedTo: requestBody.OriginalRepliedMessageSid }
+                    : {})
             },
             user: {
                 mobileNumber: await this.extractPhoneNumber(requestBody.From, tenantId),
@@ -518,6 +528,25 @@ class TwilioWhatsAppProvider {
         return this.sendTwilioRequest(params);
     }
 
+    // Sends a quick-reply or list-picker template and returns the sent message's
+    // SID. The flow is already waiting for the answer by now, so when Twilio
+    // refuses the request (an invalid SID or variables, the request failing) the
+    // citizen gets the same prompt as numbered text rather than nothing. Twilio's
+    // own error is logged by sendTwilioRequest. A rejection Twilio accepts first
+    // and reports later through the status callback (e.g. a variable Meta
+    // rejects) is not covered: nothing listens for status callbacks yet. A throw
+    // before the request (no sender, an unaddressable number) is left to the
+    // caller: the text would fail the same way.
+    async sendTemplateWithFallback(to, message, contentVariables, tenantId = null) {
+        const response = await this.sendTemplateMessage(to, message.output, contentVariables, tenantId);
+        if (response && response.sid && !response.error_code) return response.sid;
+
+        console.error(`Twilio - template ${message.output} was not sent` +
+            (message.fallbackText ? '; sending its prompt as text' : ''));
+        if (message.fallbackText) await this.sendTextMessage(to, message.fallbackText, tenantId);
+        return undefined;
+    }
+
     async sendTwilioRequest(params) {
         try {
             const response = await fetch(this.baseUrl, {
@@ -548,6 +577,9 @@ class TwilioWhatsAppProvider {
     async sendMessageToUser(user, messages, extraInfo) {
         const tenantId = (extraInfo && extraInfo.tenantId) || config.rootTenantId;
         let userMobile = user.whatsAppAddress || user.mobileNumber;
+        // the template that carried this batch's buttons, so a later tap can be
+        // matched against it (chat-service.recordPromptSid)
+        let sentTemplate;
 
         for (let i = 0; i < messages.length; i++) {
             let message = messages[i];
@@ -582,7 +614,8 @@ class TwilioWhatsAppProvider {
                         });
                     }
 
-                    await this.sendTemplateMessage(userMobile, templateId, contentVariables, tenantId);
+                    const messageSid = await this.sendTemplateWithFallback(userMobile, message, contentVariables, tenantId);
+                    if (messageSid) sentTemplate = { messageSid, prompt: message.fallbackText };
                 }
                 else if (type === 'image' || type === 'pdf') {
                     // For media messages, get the file URL
@@ -620,6 +653,7 @@ class TwilioWhatsAppProvider {
                 console.error("Twilio - Error sending message:", error);
             }
         }
+        return sentTemplate;
     }
 
     async getTransformMessageForTemplate(reformattedMessages) {

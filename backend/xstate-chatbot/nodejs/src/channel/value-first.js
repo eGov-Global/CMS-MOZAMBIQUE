@@ -11,6 +11,7 @@ var geturl = require("url");
 var path = require("path");
 const exifr = require("exifr");
 const { verifySharedSecret } = require("./shared-secret");
+const { withFilestoreAuth } = require("./filestore-auth");
 require("url-search-params-polyfill");
 
 // ValueFirst answers with an HTML error page on some failures and an empty
@@ -70,15 +71,19 @@ class ValueFirstWhatsAppProvider {
       config.egovServices.egovServicesHost +
       config.egovServices.egovFilestoreServiceUploadEndpoint;
     url = url + "&tenantId=" + (tenantId || config.rootTenantId);
-    var form = new FormData();
-    form.append("file", fileData, {
-      filename: fileName,
-      contentType: "image/jpg",
-    });
-    let response = await axios.post(url, form, {
-      headers: {
-        ...form.getHeaders(),
-      },
+
+    let response = await withFilestoreAuth((auth) => {
+      const form = new FormData();
+      form.append("file", fileData, {
+        filename: fileName,
+        contentType: "image/jpg",
+      });
+      return axios.post(url, form, {
+        headers: {
+          ...form.getHeaders(),
+          ...auth,
+        },
+      });
     });
 
     var filestore = response.data;
@@ -281,7 +286,10 @@ class ValueFirstWhatsAppProvider {
       origin: "*",
     };
     //console.log("Filestore URL", url)
-    let response = await fetch(url, options);
+    // Filestore needs a login (VAPT #223): service-account token.
+    let response = await withFilestoreAuth((auth) =>
+      fetch(url, { ...options, headers: { ...auth } }),
+    );
     response = await response.json();
     //console.log("getFileForFileStoreId Response", response);
     var fileURL = response["fileStoreIds"][0]["url"].split(",");
