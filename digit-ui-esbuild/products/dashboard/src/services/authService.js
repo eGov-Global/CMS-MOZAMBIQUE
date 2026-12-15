@@ -127,9 +127,9 @@ function parseJson(raw) {
 // #224: the employee session lives in THIS tab (sessionStorage), not in
 // localStorage, so closing the tab ends it — same as the main digit-ui login,
 // which writes Employee.token / Employee.user-info / token / user-info here too.
-// A citizen's aliases on the co-hosted portal stay in localStorage, so the two
-// can no longer overwrite each other; the ownership rules below still apply
-// within the tab.
+// A citizen's login on the co-hosted portal is tab-only too (citizenSession.js),
+// so both can hold the same tab's unprefixed aliases; the ownership rules below
+// decide who may overwrite or clear them.
 const sessionStore = () => window.sessionStorage;
 
 function readStorage(key) {

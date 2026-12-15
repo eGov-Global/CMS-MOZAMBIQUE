@@ -43,20 +43,21 @@ class TwilioWhatsAppProvider {
     async fileStoreAPICall(fileName, fileData, contentType = null, tenantId = null, cancelToken) {
         var url = config.egovServices.egovServicesHost + config.egovServices.egovFilestoreServiceUploadEndpoint;
         url = url + '&tenantId=' + (tenantId || config.rootTenantId);
-        var form = new FormData();
-        form.append("file", fileData, {
-            filename: fileName,
-            contentType: mediaTypes.filestoreContentType(fileName) || contentType || 'application/octet-stream'
+
+        const response = await withFilestoreAuth((auth) => {
+            const form = new FormData();
+            form.append("file", fileData, {
+                filename: fileName,
+                contentType: mediaTypes.filestoreContentType(fileName) || contentType || 'application/octet-stream'
+            });
+            return axios.post(url, form, {
+                cancelToken,
+                headers: {
+                    ...form.getHeaders(),
+                    ...auth
+                }
+            });
         });
-        
-        // Filestore needs a login (VAPT #223): service-account token.
-        const response = await withFilestoreAuth((auth) => axios.post(url, form, {
-            cancelToken,
-            headers: {
-                ...form.getHeaders(),
-                ...auth
-            }
-        }));
 
         var filestore = response.data;
         return filestore['files'][0]['fileStoreId'];
@@ -529,9 +530,11 @@ class TwilioWhatsAppProvider {
 
     // Sends a quick-reply or list-picker template and returns the sent message's
     // SID. The flow is already waiting for the answer by now, so when Twilio
-    // refuses the template (wrong or unapproved SID, a variable Meta rejects, the
-    // request failing) the citizen gets the same prompt as numbered text rather
-    // than nothing. Twilio's own error is logged by sendTwilioRequest. A throw
+    // refuses the request (an invalid SID or variables, the request failing) the
+    // citizen gets the same prompt as numbered text rather than nothing. Twilio's
+    // own error is logged by sendTwilioRequest. A rejection Twilio accepts first
+    // and reports later through the status callback (e.g. a variable Meta
+    // rejects) is not covered: nothing listens for status callbacks yet. A throw
     // before the request (no sender, an unaddressable number) is left to the
     // caller: the text would fail the same way.
     async sendTemplateWithFallback(to, message, contentVariables, tenantId = null) {
