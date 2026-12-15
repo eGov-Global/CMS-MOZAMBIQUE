@@ -977,7 +977,7 @@ class PGRService {
       config.egovServices.egovServicesHost +
       config.egovServices.egovFilestoreServiceUploadEndpoint;
     url = url + "&tenantId=" + tenantId;
-    
+
     let response = await withFilestoreAuth((auth) => {
       const form = new FormData();
       form.append("file", fileData, {

@@ -71,7 +71,7 @@ class ValueFirstWhatsAppProvider {
       config.egovServices.egovServicesHost +
       config.egovServices.egovFilestoreServiceUploadEndpoint;
     url = url + "&tenantId=" + (tenantId || config.rootTenantId);
-		
+
     let response = await withFilestoreAuth((auth) => {
       const form = new FormData();
       form.append("file", fileData, {
@@ -85,7 +85,7 @@ class ValueFirstWhatsAppProvider {
         },
       });
     });
-		
+
     var filestore = response.data;
     return filestore["files"][0]["fileStoreId"];
   }
