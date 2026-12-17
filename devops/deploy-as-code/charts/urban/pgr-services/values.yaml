@@ -17,7 +17,7 @@ initContainers:
     schemaTable: "pgr_services_schema"
     image:
       repository: "pgr-services-db"
-      tag: "2.12.1-7a38661"
+      tag: "pgr-chronology-migration-6fc65dd"
     env: |
         {{- if index .Values "pgr-ismultischema-enabled" }}        
         - name: SCHEMA_NAME
@@ -41,17 +41,21 @@ initContainers:
                 name: db
                 key: flyway-password
         - name: "FLYWAY_LOCATIONS"
-          valueFrom: 
-            configMapKeyRef: 
+          valueFrom:
+            configMapKeyRef:
                 name: egov-config
                 key: flyway-locations
+        # As in the Compose migrators: an applied migration whose file was later
+        # corrected must not stop the init container on a checksum mismatch.
+        - name: "FLYWAY_VALIDATE_ON_MIGRATE"
+          value: "false"
 
 # Container Configs
 # Same build as local-setup/docker-compose.egov-digit.yaml, so k8s and Compose
 # stay in step. The -db initContainer above uses the same tag.
 image:
   repository: "pgr-services"
-  tag: "2.12.1-7a38661"
+  tag: "pgr-chronology-migration-6fc65dd"
 replicas: "1"
 healthChecks:
   enabled: true

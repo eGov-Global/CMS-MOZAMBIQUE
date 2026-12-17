@@ -1887,7 +1887,7 @@ services:
     cap_drop: [ALL]
     # Parameterized so deploys can pin a nightly-develop (or other) build via
     # PGR_SERVICES_IMAGE in the env; default keeps the prior behaviour.
-    image: ${PGR_SERVICES_IMAGE:-egovio/pgr-services:2.12.1-7a38661}
+    image: ${PGR_SERVICES_IMAGE:-egovio/pgr-services:pgr-chronology-migration-6fc65dd}
     depends_on:
       pgbouncer:
         condition: service_healthy
