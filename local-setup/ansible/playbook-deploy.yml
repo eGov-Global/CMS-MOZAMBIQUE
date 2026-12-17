@@ -1555,7 +1555,9 @@
     # twin does not exist, a copy already on the host is used, else the compose default
     # migrator is kept with a warning. Any other error (registry unreachable, login
     # refused, a private repository) stops the deploy. A --check run only inspects,
-    # never pulls. pgr_services_db_image in host_vars skips all of this.
+    # never pulls. pgr_services_db_image in host_vars skips all of this. A run started
+    # with --start-at-task past these tasks skips them, so the compose default migrator
+    # runs unless pgr_services_db_image is set.
     - name: "Resolve pgr migrator image — the -db twin of pgr_services_image"
       ansible.builtin.set_fact:
         pgr_services_db_twin: >-
@@ -1635,6 +1637,19 @@
         - pgr_services_db_twin_check is not skipped
         - pgr_services_db_twin_check.rc != 0
         - (pgr_services_db_twin_local.rc | default(1)) != 0
+
+    # A digest pin (…/pgr-services@sha256:…), a missing tag or another repository name
+    # gives no twin name, so nothing above runs.
+    - name: "Resolve pgr migrator image — WARN when no twin name can be built"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: no pgr migrator name can be built from {{ pgr_services_image }} (expected
+          <registry>/…/pgr-services:<tag>), so the pgr migrator keeps the compose default image
+          and migrations newer than that image do not run. Set pgr_services_db_image in host_vars.
+      when:
+        - (pgr_services_db_image | default('')) | length == 0
+        - (pgr_services_image | default('')) | length > 0
+        - (pgr_services_db_twin | default('')) == (pgr_services_image | default(''))
 
     # ==================== Compose .env (per-tenant overrides) ====================
     # Templates Grafana's public root URL (so the JVM dashboard / observability
