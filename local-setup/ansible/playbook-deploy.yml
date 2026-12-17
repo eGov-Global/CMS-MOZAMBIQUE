@@ -1550,19 +1550,20 @@
 
     # pgr migrator: with only pgr_services_image pinned, run its -db twin (CI pushes
     # both with the same tag). An app image built by hand has no twin, and a missing
-    # migrator image stops pgr-services from starting: check the twin can be found,
-    # else keep the compose default migrator and warn. pgr_services_db_image in
-    # host_vars skips this.
+    # migrator image stops pgr-services from starting. When the registry answers that
+    # the twin does not exist, keep the compose default migrator and warn; any other
+    # error (registry unreachable, login refused) stops the deploy. A --check run only
+    # inspects, never pulls. pgr_services_db_image in host_vars skips all of this.
     - name: "Resolve pgr migrator image — the -db twin of pgr_services_image"
       ansible.builtin.set_fact:
         pgr_services_db_twin: >-
-          {{ (pgr_services_image | default('')) | regex_replace('(^|/)pgr-services:', '\1pgr-services-db:') }}
+          {{ (pgr_services_image | default('')) | regex_replace('(?<![^/])pgr-services:', 'pgr-services-db:') }}
       when: (pgr_services_db_image | default('')) | length == 0
 
     - name: "Resolve pgr migrator image — check the twin exists"
       ansible.builtin.shell: >-
         docker image inspect {{ pgr_services_db_twin | quote }} >/dev/null 2>&1
-        || docker pull -q {{ pgr_services_db_twin | quote }}
+        || docker {{ 'manifest inspect' if ansible_check_mode else 'pull -q' }} {{ pgr_services_db_twin | quote }}
       register: pgr_services_db_twin_check
       changed_when: false
       failed_when: false
@@ -1570,6 +1571,18 @@
       when:
         - (pgr_services_db_image | default('')) | length == 0
         - (pgr_services_db_twin | default('')) != (pgr_services_image | default(''))
+
+    - name: "Resolve pgr migrator image — stop when the registry cannot be asked"
+      ansible.builtin.fail:
+        msg: >-
+          Could not check {{ pgr_services_db_twin }}: {{ pgr_services_db_twin_check.stderr | trim }}.
+          The deploy cannot tell whether this pgr migrator exists. Fix the registry
+          access, or set pgr_services_db_image in host_vars.
+      when:
+        - pgr_services_db_twin_check is not skipped
+        - pgr_services_db_twin_check.rc != 0
+        - not ansible_check_mode
+        - pgr_services_db_twin_check.stderr is not search('manifest unknown|no such manifest|repository does not exist|not found$')
 
     - name: "Resolve pgr migrator image"
       ansible.builtin.set_fact:
@@ -1580,10 +1593,10 @@
     - name: "Resolve pgr migrator image — WARN when the twin is missing"
       ansible.builtin.debug:
         msg: >-
-          WARNING: {{ pgr_services_db_twin }} was not found on the box or in its
-          registry, so the pgr migrator keeps the compose default image and
-          migrations newer than that image do not run. Set pgr_services_db_image
-          in host_vars to the migrator built with {{ pgr_services_image }}.
+          WARNING: {{ pgr_services_db_twin }} {{ 'could not be checked (--check run)' if ansible_check_mode else 'was not found' }}, so the pgr migrator keeps
+          the compose default image and migrations newer than that image do not run.
+          Set pgr_services_db_image in host_vars to the migrator built with
+          {{ pgr_services_image }}.
       when:
         - pgr_services_db_twin_check is not skipped
         - pgr_services_db_twin_check.rc != 0
