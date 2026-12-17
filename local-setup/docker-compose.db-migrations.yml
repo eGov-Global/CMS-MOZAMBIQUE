@@ -1155,7 +1155,7 @@ services:
   # PGR Services (Public Grievance Redressal)
   # ===========================================================================
   pgr-services:
-    image: ${PGR_SERVICES_IMAGE:-egovio/pgr-services:2.12.1-7a38661}
+    image: ${PGR_SERVICES_IMAGE:-egovio/pgr-services:pgr-chronology-migration-d8ad970}
     container_name: pgr-services
     depends_on:
       pgbouncer:
