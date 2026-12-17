@@ -132,7 +132,7 @@ if MONITORING:
 # ==================== PGR Services ====================
 if CI_MODE:
     docker_build('pgr-services-dev', context='.',
-        dockerfile_contents='FROM localhost:5000/egovio/pgr-services:pgr-chronology-migration-c7144a4',
+        dockerfile_contents='FROM localhost:5000/egovio/pgr-services:pgr-chronology-migration-0cfd910',
         only=['.dockerignore'],
     )
 else:

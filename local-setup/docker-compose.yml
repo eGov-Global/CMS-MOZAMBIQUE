@@ -955,7 +955,7 @@ services:
       - egov-network
 
   pgr-services:
-    image: ${PGR_SERVICES_IMAGE:-egovio/pgr-services:pgr-chronology-migration-c7144a4}
+    image: ${PGR_SERVICES_IMAGE:-egovio/pgr-services:pgr-chronology-migration-0cfd910}
     container_name: pgr-services
     depends_on:
       pgbouncer:
