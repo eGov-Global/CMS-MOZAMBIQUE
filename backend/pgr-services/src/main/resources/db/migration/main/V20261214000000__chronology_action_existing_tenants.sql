@@ -6,7 +6,8 @@
 -- (2635) for another action. Both action masters (ACTIONS-TEST and ACTIONS) are read.
 -- An id another action already uses is never inserted or granted; such a tenant is
 -- reported with a WARNING and left for citizen-chronology-rbac.py. Safe to re-run;
--- changes nothing on a tenant without access-control masters. egov-accesscontrol caches
+-- changes nothing on a tenant without access-control masters. Ids are read only when they
+-- have at most 18 digits, so the bigint casts cannot overflow. egov-accesscontrol caches
 -- these masters: restart it afterwards.
 
 -- 1. The action, in each action master the tenant uses, where it is missing. It keeps an id
@@ -18,7 +19,7 @@ WITH masters AS (
 action_ids AS (
   SELECT tenantid, data->>'url' AS url, data->>'id' AS id FROM eg_mdms_data
   WHERE schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-    AND data->>'id' ~ '^[0-9]+$'
+    AND data->>'id' ~ '^[0-9]{1,18}$'
 ),
 tenants AS (
   SELECT DISTINCT tenantid FROM action_ids
@@ -60,7 +61,7 @@ ON CONFLICT (tenantid, schemacode, uniqueidentifier) DO NOTHING;
 WITH action_ids AS (
   SELECT tenantid, data->>'url' AS url, data->>'id' AS id FROM eg_mdms_data
   WHERE schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-    AND data->>'id' ~ '^[0-9]+$'
+    AND data->>'id' ~ '^[0-9]{1,18}$'
 ),
 chronology AS (
   SELECT DISTINCT c.tenantid, c.id FROM action_ids c
@@ -89,7 +90,7 @@ wanted AS (
 ),
 nxt AS (
   SELECT coalesce(max((data->>'id')::bigint), 0) AS id FROM eg_mdms_data
-  WHERE schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions' AND data->>'id' ~ '^[0-9]+$'
+  WHERE schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions' AND data->>'id' ~ '^[0-9]{1,18}$'
 )
 INSERT INTO eg_mdms_data (id, tenantid, uniqueidentifier, schemacode, data, isactive,
                           createdby, lastmodifiedby, createdtime, lastmodifiedtime)
@@ -113,9 +114,9 @@ BEGIN
     SELECT DISTINCT tenantid, data->>'id' AS id FROM eg_mdms_data
     WHERE schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
       AND data->>'url' = '/pgr-services/v2/request/_chronology'
-      AND (data->>'id' IS NULL OR data->>'id' !~ '^[0-9]+$')
+      AND (data->>'id' IS NULL OR data->>'id' !~ '^[0-9]{1,18}$')
   LOOP
-    RAISE WARNING 'tenant %: the _chronology action id % is not a number; no grants added. Fix the id, then run local-setup/scripts/citizen-chronology-rbac.py.',
+    RAISE WARNING 'tenant %: the _chronology action id % is not a number of at most 18 digits; no grants added. Fix the id, then run local-setup/scripts/citizen-chronology-rbac.py with ACTION_ID set to the fixed id (it defaults to 2635).',
       clash.tenantid, clash.id;
   END LOOP;
   FOR clash IN
@@ -128,7 +129,7 @@ BEGIN
                     AND o.data->>'id' = c.data->>'id'
                     AND o.data->>'url' IS DISTINCT FROM '/pgr-services/v2/request/_chronology')
   LOOP
-    RAISE WARNING 'tenant %: the _chronology action id % is also used by another action; no grants added. Fix the ids, then run local-setup/scripts/citizen-chronology-rbac.py.',
+    RAISE WARNING 'tenant %: the _chronology action id % is also used by another action; no grants added. Fix the ids, then run local-setup/scripts/citizen-chronology-rbac.py with ACTION_ID set to the _chronology action''s new id (it defaults to 2635).',
       clash.tenantid, clash.id;
   END LOOP;
 END $$;

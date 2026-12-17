@@ -41,10 +41,14 @@ initContainers:
                 name: db
                 key: flyway-password
         - name: "FLYWAY_LOCATIONS"
-          valueFrom: 
-            configMapKeyRef: 
+          valueFrom:
+            configMapKeyRef:
                 name: egov-config
                 key: flyway-locations
+        # As in the Compose migrators: an applied migration whose file was later
+        # corrected must not stop the init container on a checksum mismatch.
+        - name: "FLYWAY_VALIDATE_ON_MIGRATE"
+          value: "false"
 
 # Container Configs
 # Same build as local-setup/docker-compose.egov-digit.yaml, so k8s and Compose
