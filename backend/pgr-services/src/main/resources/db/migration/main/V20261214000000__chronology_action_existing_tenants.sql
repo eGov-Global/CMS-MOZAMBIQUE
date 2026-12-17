@@ -4,8 +4,9 @@
 -- local-setup/scripts/citizen-chronology-rbac.py does with APPLY=1, without its revokes.
 -- The action is matched by url, never by id: a live tenant may already use the seed's id
 -- (2635) for another action. Both action masters (ACTIONS-TEST and ACTIONS) are read.
--- An id another action already uses is never inserted or granted; such a tenant is
--- reported with a WARNING and left for citizen-chronology-rbac.py. Safe to re-run;
+-- Nothing is inserted on an id or key another row holds, and a deactivated action or grant
+-- is left as it is; step 3 reports, with a WARNING, each tenant and role still left without
+-- an active grant. Safe to re-run;
 -- changes nothing on a tenant without access-control masters. egov-accesscontrol caches
 -- these masters: restart it afterwards.
 
@@ -20,6 +21,13 @@ action_ids AS (
   WHERE schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
     AND data->>'id' ~ '^[0-9]+$'
 ),
+taken AS (
+  SELECT tenantid, id FROM action_ids
+  UNION
+  SELECT tenantid, uniqueidentifier FROM eg_mdms_data
+  WHERE schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+    AND uniqueidentifier ~ '^[0-9]+$'
+),
 tenants AS (
   SELECT DISTINCT tenantid FROM action_ids
   WHERE url = '/egov-workflow-v2/egov-wf/process/_search'
@@ -29,9 +37,9 @@ chosen AS (
          coalesce(
            (SELECT min(a.id::bigint) FROM action_ids a
             WHERE a.tenantid = t.tenantid AND a.url = '/pgr-services/v2/request/_chronology'),
-           CASE WHEN NOT EXISTS (SELECT 1 FROM action_ids a WHERE a.tenantid = t.tenantid AND a.id = '2635')
+           CASE WHEN NOT EXISTS (SELECT 1 FROM taken a WHERE a.tenantid = t.tenantid AND a.id = '2635')
                 THEN 2635
-                ELSE (SELECT max(a.id::bigint) + 1 FROM action_ids a WHERE a.tenantid = t.tenantid)
+                ELSE (SELECT max(a.id::bigint) + 1 FROM taken a WHERE a.tenantid = t.tenantid)
            END) AS id
   FROM tenants t
 )
@@ -52,19 +60,22 @@ WHERE NOT EXISTS (SELECT 1 FROM eg_mdms_data d
   AND NOT EXISTS (SELECT 1 FROM action_ids a
                   WHERE a.tenantid = c.tenantid AND a.id = c.id::text
                     AND a.url IS DISTINCT FROM '/pgr-services/v2/request/_chronology')
+  AND NOT EXISTS (SELECT 1 FROM eg_mdms_data d
+                  WHERE d.tenantid = c.tenantid AND d.schemacode = m.schemacode
+                    AND d.uniqueidentifier = c.id::text)
 ON CONFLICT (tenantid, schemacode, uniqueidentifier) DO NOTHING;
 
 -- 2. Grant it to every role that holds the raw workflow search on the tenant, as the script
---    does. Only a chronology id no other action uses is granted. A grant that exists but
---    was deactivated is left alone.
+--    does. Only an active chronology action whose id no other action uses is granted. A grant
+--    that exists but was deactivated, or whose key another row holds, is left alone.
 WITH action_ids AS (
-  SELECT tenantid, data->>'url' AS url, data->>'id' AS id FROM eg_mdms_data
+  SELECT tenantid, data->>'url' AS url, data->>'id' AS id, isactive FROM eg_mdms_data
   WHERE schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
     AND data->>'id' ~ '^[0-9]+$'
 ),
 chronology AS (
   SELECT DISTINCT c.tenantid, c.id FROM action_ids c
-  WHERE c.url = '/pgr-services/v2/request/_chronology'
+  WHERE c.url = '/pgr-services/v2/request/_chronology' AND c.isactive
     AND NOT EXISTS (SELECT 1 FROM action_ids o
                     WHERE o.tenantid = c.tenantid AND o.id = c.id
                       AND o.url IS DISTINCT FROM '/pgr-services/v2/request/_chronology')
@@ -86,6 +97,9 @@ wanted AS (
                     WHERE g.tenantid = ra.tenantid AND g.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
                       AND g.data->>'rolecode' = ra.data->>'rolecode'
                       AND g.data->>'actionid' = c.id)
+    AND NOT EXISTS (SELECT 1 FROM eg_mdms_data u
+                    WHERE u.tenantid = ra.tenantid AND u.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
+                      AND u.uniqueidentifier = (ra.data->>'rolecode') || '.' || c.id::bigint)
 ),
 nxt AS (
   SELECT coalesce(max((data->>'id')::bigint), 0) AS id FROM eg_mdms_data
@@ -103,8 +117,8 @@ SELECT gen_random_uuid()::text, w.tenantid, w.rolecode || '.' || w.actionid,
 FROM wanted w CROSS JOIN nxt
 ON CONFLICT (tenantid, schemacode, uniqueidentifier) DO NOTHING;
 
--- 3. Report every tenant left without grants: its chronology id is not a number, or another
---    action uses it.
+-- 3. Report every tenant and role left without an active grant: the chronology id is not a
+--    number or another action uses it, the action or a grant is deactivated, or a key is taken.
 DO $$
 DECLARE
   clash record;
@@ -130,5 +144,47 @@ BEGIN
   LOOP
     RAISE WARNING 'tenant %: the _chronology action id % is also used by another action; no grants added. Fix the ids, then run local-setup/scripts/citizen-chronology-rbac.py.',
       clash.tenantid, clash.id;
+  END LOOP;
+  FOR clash IN
+    SELECT DISTINCT m.tenantid, m.schemacode FROM eg_mdms_data m
+    WHERE m.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+      AND EXISTS (SELECT 1 FROM eg_mdms_data r
+                  WHERE r.tenantid = m.tenantid
+                    AND r.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+                    AND r.data->>'url' = '/egov-workflow-v2/egov-wf/process/_search')
+      AND NOT EXISTS (SELECT 1 FROM eg_mdms_data c
+                      WHERE c.tenantid = m.tenantid AND c.schemacode = m.schemacode AND c.isactive
+                        AND c.data->>'url' = '/pgr-services/v2/request/_chronology')
+  LOOP
+    RAISE WARNING 'tenant %: % has no active _chronology action (deactivated, or its id or key is taken). Re-activate or fix it, then run local-setup/scripts/citizen-chronology-rbac.py.',
+      clash.tenantid, clash.schemacode;
+  END LOOP;
+  FOR clash IN
+    SELECT DISTINCT ra.tenantid, ra.data->>'rolecode' AS rolecode, c.data->>'id' AS id
+    FROM eg_mdms_data ra
+    JOIN eg_mdms_data r ON r.tenantid = ra.tenantid
+     AND r.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+     AND r.data->>'url' = '/egov-workflow-v2/egov-wf/process/_search'
+     AND r.data->>'id' = ra.data->>'actionid'
+    JOIN eg_mdms_data c ON c.tenantid = ra.tenantid
+     AND c.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+     AND c.isactive AND c.data->>'url' = '/pgr-services/v2/request/_chronology'
+     AND c.data->>'id' ~ '^[0-9]+$'
+    WHERE ra.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions' AND ra.isactive
+      AND EXISTS (SELECT 1 FROM eg_mdms_data ro
+                  WHERE ro.tenantid = ra.tenantid AND ro.schemacode = 'ACCESSCONTROL-ROLES.roles'
+                    AND ro.data->>'code' = ra.data->>'rolecode')
+      AND NOT EXISTS (SELECT 1 FROM eg_mdms_data o
+                      WHERE o.tenantid = ra.tenantid
+                        AND o.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+                        AND o.data->>'id' = c.data->>'id'
+                        AND o.data->>'url' IS DISTINCT FROM '/pgr-services/v2/request/_chronology')
+      AND NOT EXISTS (SELECT 1 FROM eg_mdms_data g
+                      WHERE g.tenantid = ra.tenantid AND g.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
+                        AND g.isactive AND g.data->>'rolecode' = ra.data->>'rolecode'
+                        AND g.data->>'actionid' = c.data->>'id')
+  LOOP
+    RAISE WARNING 'tenant %: role % has no active grant on the _chronology action % (deactivated, or its key is taken). Re-activate or fix it through mdms-v2.',
+      clash.tenantid, clash.rolecode, clash.id;
   END LOOP;
 END $$;
