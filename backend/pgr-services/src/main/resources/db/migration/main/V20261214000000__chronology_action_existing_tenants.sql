@@ -7,7 +7,8 @@
 -- An id another action already uses is never inserted or granted; such a tenant is
 -- reported with a WARNING and left for citizen-chronology-rbac.py. Safe to re-run;
 -- changes nothing on a tenant without access-control masters. Ids are read only when they
--- have at most 18 digits, so the bigint casts cannot overflow. egov-accesscontrol caches
+-- have at most 18 digits, so the bigint casts cannot overflow; a tenant whose _chronology id
+-- is not such a number gets nothing added, only a WARNING. egov-accesscontrol caches
 -- these masters: restart it afterwards.
 
 -- 1. The action, in each action master the tenant uses, where it is missing. It keeps an id
@@ -24,6 +25,10 @@ action_ids AS (
 tenants AS (
   SELECT DISTINCT tenantid FROM action_ids
   WHERE url = '/egov-workflow-v2/egov-wf/process/_search'
+    AND tenantid NOT IN (SELECT b.tenantid FROM eg_mdms_data b
+                        WHERE b.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+                          AND b.data->>'url' = '/pgr-services/v2/request/_chronology'
+                          AND (b.data->>'id' IS NULL OR b.data->>'id' !~ '^[0-9]{1,18}$'))
 ),
 chosen AS (
   SELECT t.tenantid,
@@ -66,6 +71,10 @@ WITH action_ids AS (
 chronology AS (
   SELECT DISTINCT c.tenantid, c.id FROM action_ids c
   WHERE c.url = '/pgr-services/v2/request/_chronology'
+    AND c.tenantid NOT IN (SELECT b.tenantid FROM eg_mdms_data b
+                        WHERE b.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+                          AND b.data->>'url' = '/pgr-services/v2/request/_chronology'
+                          AND (b.data->>'id' IS NULL OR b.data->>'id' !~ '^[0-9]{1,18}$'))
     AND NOT EXISTS (SELECT 1 FROM action_ids o
                     WHERE o.tenantid = c.tenantid AND o.id = c.id
                       AND o.url IS DISTINCT FROM '/pgr-services/v2/request/_chronology')
