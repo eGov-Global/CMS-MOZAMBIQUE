@@ -1551,14 +1551,14 @@
     # pgr migrator: with only pgr_services_image pinned, run its -db twin (CI pushes
     # both with the same tag). An app image built by hand has no twin, and a missing
     # migrator image stops pgr-services from starting. A real run always pulls the twin,
-    # so a tag that moves (e.g. nightly) is refreshed. When the pull fails, a copy already
-    # on the host is used (NOTE). Without one: when the registry answers that the twin
-    # does not exist, or the app image was built on this host, the compose default
-    # migrator is kept with a WARNING; any other error (registry unreachable, login
-    # refused, a private repository) stops the deploy. A --check run only inspects,
-    # never pulls. pgr_services_db_image in host_vars skips all of this. A run started
-    # with --start-at-task past these tasks skips them; digit.env.j2 then builds the twin
-    # name itself, unchecked, and a task after the .env write warns about it.
+    # so a tag that moves (e.g. nightly) is refreshed. When the pull fails and the tag ends
+    # in a commit hash, a copy already on the host is used (NOTE). Without one: when the
+    # registry answers that the twin does not exist, or the app image was built on this
+    # host, the compose default migrator is kept with a WARNING; any other error (registry
+    # unreachable, login refused, a private repository) stops the deploy. A --check run
+    # only inspects, never pulls. pgr_services_db_image in host_vars skips all of this. A
+    # run started with --start-at-task past these tasks skips them; digit.env.j2 then
+    # builds the twin name itself, unchecked, and a task after the .env write warns about it.
     - name: "Resolve pgr migrator image — the -db twin of pgr_services_image"
       ansible.builtin.set_fact:
         pgr_services_db_twin: >-
@@ -1583,6 +1583,9 @@
         - (pgr_services_db_image | default('')) | length == 0
         - (pgr_services_db_twin | default('')) != (pgr_services_image | default(''))
 
+    # Only a tag that ends in a commit hash (CI tags <branch>-<sha>) names one build, so
+    # only then is the copy on the host the migrator the registry holds. A tag that moves
+    # (nightly, latest) gets no host copy: an older migrator must not run with a newer app.
     - name: "Resolve pgr migrator image — a copy on the host when the pull fails"
       ansible.builtin.command:
         argv: [docker, image, inspect, "{{ pgr_services_db_twin }}"]
@@ -1594,6 +1597,7 @@
         - pgr_services_db_twin_check is not skipped
         - pgr_services_db_twin_check.rc != 0
         - not ansible_check_mode
+        - pgr_services_db_twin is search('[:-][0-9a-f]{7,40}$')
 
     # An app image with no registry digest was built (or loaded) on this host, not pulled,
     # so its -db twin is not expected in any registry: a failed pull then keeps the compose
@@ -1620,7 +1624,7 @@
       ansible.builtin.fail:
         msg: >-
           Could not check {{ pgr_services_db_twin }}: {{ pgr_services_db_twin_check.stderr | trim }}.
-          The deploy cannot tell whether this pgr migrator exists, and this host has no copy.
+          The deploy cannot tell whether this pgr migrator exists, and this host has no copy under a tag that ends in a commit hash.
           Fix the registry access, or set pgr_services_db_image in host_vars.
       when:
         - pgr_services_db_twin_check is not skipped
@@ -1646,7 +1650,7 @@
         msg: >-
           NOTE: {{ pgr_services_db_twin }} could not be pulled
           ({{ (pgr_services_db_twin_check.stderr | trim).splitlines() | last | default('') }}); the copy
-          already on this host is used, and it may be older than the registry's.
+          already on this host is used; its tag ends in a commit hash, so it is the same build.
       when: (pgr_services_db_twin_local.rc | default(1)) == 0
 
     - name: "Resolve pgr migrator image — WARN when the twin is missing"
