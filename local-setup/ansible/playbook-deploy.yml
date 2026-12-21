@@ -1553,12 +1553,12 @@
     # migrator image stops pgr-services from starting. A real run always pulls the twin,
     # so a tag that moves (e.g. nightly) is refreshed. When the pull fails, a copy already
     # on the host is used (NOTE). Without one: when the registry answers that the twin
-    # does not exist, the compose default migrator is kept with a WARNING; any other
-    # error (registry unreachable, login refused, a private repository) stops the
-    # deploy. A --check run only inspects, never pulls. pgr_services_db_image in
-    # host_vars skips all of this. A run started with --start-at-task past these tasks
-    # skips them; digit.env.j2 then builds the twin name itself, unchecked, and a task
-    # after the .env write warns about it.
+    # does not exist, or the app image was built on this host, the compose default
+    # migrator is kept with a WARNING; any other error (registry unreachable, login
+    # refused, a private repository) stops the deploy. A --check run only inspects,
+    # never pulls. pgr_services_db_image in host_vars skips all of this. A run started
+    # with --start-at-task past these tasks skips them; digit.env.j2 then builds the twin
+    # name itself, unchecked, and a task after the .env write warns about it.
     - name: "Resolve pgr migrator image — the -db twin of pgr_services_image"
       ansible.builtin.set_fact:
         pgr_services_db_twin: >-
@@ -1595,11 +1595,27 @@
         - pgr_services_db_twin_check.rc != 0
         - not ansible_check_mode
 
+    # An app image with no registry digest was built (or loaded) on this host, not pulled,
+    # so its -db twin is not expected in any registry: a failed pull then keeps the compose
+    # default migrator with a WARNING, whatever the registry answers.
+    - name: "Resolve pgr migrator image — is the app image built on this host"
+      ansible.builtin.command:
+        argv: [docker, image, inspect, --format, '{{ "{{" }}len .RepoDigests{{ "}}" }}', "{{ pgr_services_image }}"]
+      register: pgr_services_app_digests
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when:
+        - pgr_services_db_twin_check is not skipped
+        - pgr_services_db_twin_check.rc != 0
+        - not ansible_check_mode
+        - (pgr_services_db_twin_local.rc | default(1)) != 0
+
     # Docker Hub answers "pull access denied, repository does not exist or may require
     # docker login" both for a missing repository and for a private one without login,
-    # so that answer stops the deploy too. A name with no namespace (pgr-services-db:<tag>)
-    # resolves to docker.io/library, which has no private repositories, so there that
-    # answer can only mean the twin does not exist.
+    # so that answer stops the deploy too, unless the app image was built on this host.
+    # A name with no namespace (pgr-services-db:<tag>) resolves to docker.io/library, which
+    # has no private repositories, so there that answer can only mean the twin does not exist.
     - name: "Resolve pgr migrator image — stop when the registry cannot be asked"
       ansible.builtin.fail:
         msg: >-
@@ -1611,6 +1627,7 @@
         - pgr_services_db_twin_check.rc != 0
         - not ansible_check_mode
         - (pgr_services_db_twin_local.rc | default(1)) != 0
+        - (pgr_services_app_digests.stdout | default('') | trim) != '0'
         - >-
           (pgr_services_db_twin_check.stderr is search('pull access denied') and '/' in pgr_services_db_twin)
           or (pgr_services_db_twin_check.stderr is not search('pull access denied')
