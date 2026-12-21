@@ -1548,6 +1548,115 @@
         filestore_scan_proxy_image: >-
           {{ filestore_scan_proxy_image | default('filestore-scan-proxy:local') }}
 
+    # pgr migrator: with only pgr_services_image pinned, run its -db twin (CI pushes
+    # both with the same tag). An app image built by hand has no twin, and a missing
+    # migrator image stops pgr-services from starting. A real run always pulls the twin,
+    # so a tag that moves (e.g. nightly) is refreshed. When the pull fails, a copy already
+    # on the host is used (NOTE). Without one: when the registry answers that the twin
+    # does not exist, the compose default migrator is kept with a WARNING; any other
+    # error (registry unreachable, login refused, a private repository) stops the
+    # deploy. A --check run only inspects, never pulls. pgr_services_db_image in
+    # host_vars skips all of this. A run started with --start-at-task past these tasks
+    # skips them; digit.env.j2 then builds the twin name itself, unchecked, and a task
+    # after the .env write warns about it.
+    - name: "Resolve pgr migrator image — the -db twin of pgr_services_image"
+      ansible.builtin.set_fact:
+        pgr_services_db_twin: >-
+          {{ (pgr_services_image | default('')) | regex_replace('(?<![^/])pgr-services:', 'pgr-services-db:') }}
+      when: (pgr_services_db_image | default('')) | length == 0
+
+    # `docker manifest inspect` ignores the daemon's insecure-registries, so a plain-HTTP
+    # registry listed in insecure_registries needs --insecure.
+    - name: "Resolve pgr migrator image — check the twin exists"
+      ansible.builtin.shell: >-
+        {{ ('docker image inspect ' ~ _twin ~ ' >/dev/null 2>&1 || docker manifest inspect'
+            ~ (' --insecure' if _twin_host in (insecure_registries | default([])) else '') ~ ' ' ~ _twin)
+           if ansible_check_mode else ('docker pull -q ' ~ _twin) }}
+      vars:
+        _twin: "{{ pgr_services_db_twin | quote }}"
+        _twin_host: "{{ pgr_services_db_twin.split('/')[0] }}"
+      register: pgr_services_db_twin_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when:
+        - (pgr_services_db_image | default('')) | length == 0
+        - (pgr_services_db_twin | default('')) != (pgr_services_image | default(''))
+
+    - name: "Resolve pgr migrator image — a copy on the host when the pull fails"
+      ansible.builtin.command:
+        argv: [docker, image, inspect, "{{ pgr_services_db_twin }}"]
+      register: pgr_services_db_twin_local
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when:
+        - pgr_services_db_twin_check is not skipped
+        - pgr_services_db_twin_check.rc != 0
+        - not ansible_check_mode
+
+    # Docker Hub answers "pull access denied, repository does not exist or may require
+    # docker login" both for a missing repository and for a private one without login,
+    # so that answer stops the deploy too. A name with no namespace (pgr-services-db:<tag>)
+    # resolves to docker.io/library, which has no private repositories, so there that
+    # answer can only mean the twin does not exist.
+    - name: "Resolve pgr migrator image — stop when the registry cannot be asked"
+      ansible.builtin.fail:
+        msg: >-
+          Could not check {{ pgr_services_db_twin }}: {{ pgr_services_db_twin_check.stderr | trim }}.
+          The deploy cannot tell whether this pgr migrator exists, and this host has no copy.
+          Fix the registry access, or set pgr_services_db_image in host_vars.
+      when:
+        - pgr_services_db_twin_check is not skipped
+        - pgr_services_db_twin_check.rc != 0
+        - not ansible_check_mode
+        - (pgr_services_db_twin_local.rc | default(1)) != 0
+        - >-
+          (pgr_services_db_twin_check.stderr is search('pull access denied') and '/' in pgr_services_db_twin)
+          or (pgr_services_db_twin_check.stderr is not search('pull access denied')
+              and pgr_services_db_twin_check.stderr is not search('manifest unknown|name unknown|no such manifest|not found$'))
+
+    - name: "Resolve pgr migrator image"
+      ansible.builtin.set_fact:
+        pgr_services_db_image: >-
+          {{ pgr_services_db_twin
+             if pgr_services_db_twin_check.rc == 0 or (pgr_services_db_twin_local.rc | default(1)) == 0
+             else '' }}
+      when: pgr_services_db_twin_check is not skipped
+
+    - name: "Resolve pgr migrator image — NOTE when the host copy is used"
+      ansible.builtin.debug:
+        msg: >-
+          NOTE: {{ pgr_services_db_twin }} could not be pulled
+          ({{ (pgr_services_db_twin_check.stderr | trim).splitlines() | last | default('') }}); the copy
+          already on this host is used, and it may be older than the registry's.
+      when: (pgr_services_db_twin_local.rc | default(1)) == 0
+
+    - name: "Resolve pgr migrator image — WARN when the twin is missing"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: {{ pgr_services_db_twin }} {{ 'could not be checked (--check run)' if ansible_check_mode else 'was not found' }}, so the pgr migrator keeps
+          the compose default image and migrations newer than that image do not run.
+          Set pgr_services_db_image in host_vars to the migrator built with
+          {{ pgr_services_image }}.
+      when:
+        - pgr_services_db_twin_check is not skipped
+        - pgr_services_db_twin_check.rc != 0
+        - (pgr_services_db_twin_local.rc | default(1)) != 0
+
+    # A digest pin (…/pgr-services@sha256:…), a missing tag or another repository name
+    # gives no twin name, so nothing above runs.
+    - name: "Resolve pgr migrator image — WARN when no twin name can be built"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: no pgr migrator name can be built from {{ pgr_services_image }} (expected
+          <registry>/…/pgr-services:<tag>), so the pgr migrator keeps the compose default image
+          and migrations newer than that image do not run. Set pgr_services_db_image in host_vars.
+      when:
+        - (pgr_services_db_image | default('')) | length == 0
+        - (pgr_services_image | default('')) | length > 0
+        - (pgr_services_db_twin | default('')) == (pgr_services_image | default(''))
+
     # ==================== Compose .env (per-tenant overrides) ====================
     # Templates Grafana's public root URL (so the JVM dashboard / observability
     # links match the tenant's actual domain). Compose auto-loads .env from the
@@ -1564,6 +1673,21 @@
         src: templates/digit.env.j2
         dest: "{{ digit_dir }}/.env"
         mode: '0644'
+
+    # A run resumed with --start-at-task past the "Resolve pgr migrator image" tasks:
+    # digit.env.j2 built the -db twin name without checking that it exists.
+    - name: "pgr migrator — WARN when this run did not check the -db twin"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: this run skipped the "Resolve pgr migrator image" tasks, so .env names the
+          pgr migrator {{ pgr_services_image | regex_replace('(?<![^/])pgr-services:', 'pgr-services-db:') }}
+          without checking that it exists. If it does not, pgr-services will not start.
+          Re-run without --start-at-task, or set pgr_services_db_image in host_vars.
+      when:
+        - pgr_services_db_image is not defined
+        - pgr_services_db_twin_check is not defined
+        - >-
+          (pgr_services_image | default('')) is search('(?<![^/])pgr-services:')
 
     # ==================== configurator runtime config.js (per-tenant) ==============
     # The configurator SPA reads four deployment values at RUNTIME from
