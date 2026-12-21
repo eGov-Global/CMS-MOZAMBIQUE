@@ -1552,13 +1552,14 @@
     # both with the same tag). An app image built by hand has no twin, and a missing
     # migrator image stops pgr-services from starting. A real run always pulls the twin,
     # so a tag that moves (e.g. nightly) is refreshed. When the pull fails, a copy already
-    # on the host is used (NOTE). Without one: when the registry answers that the twin
-    # does not exist, the compose default migrator is kept with a WARNING; any other
-    # error (registry unreachable, login refused, a private repository) stops the
-    # deploy. A --check run only inspects, never pulls. pgr_services_db_image in
-    # host_vars skips all of this. A run started with --start-at-task past these tasks
-    # skips them; digit.env.j2 then builds the twin name itself, unchecked, and a task
-    # after the .env write warns about it.
+    # on the host is used (NOTE), and a WARNING follows when it was built well before the
+    # app image. Without one: when the registry answers that the twin does not exist, or
+    # answers "pull access denied" while the app image is on the host or in its registry,
+    # the compose default migrator is kept with a WARNING; any other error (registry
+    # unreachable, login refused) stops the deploy. A --check run only inspects, never
+    # pulls. pgr_services_db_image in host_vars skips all of this. A run started with
+    # --start-at-task past these tasks skips them; digit.env.j2 then builds the twin name
+    # itself, unchecked, and a task after the .env write warns about it.
     - name: "Resolve pgr migrator image — the -db twin of pgr_services_image"
       ansible.builtin.set_fact:
         pgr_services_db_twin: >-
@@ -1595,11 +1596,34 @@
         - pgr_services_db_twin_check.rc != 0
         - not ansible_check_mode
 
+    # When the app image is on this host or in its registry, "pull access denied" on its
+    # -db twin is taken to mean the twin does not exist (an app image built on the host has
+    # no twin), so the compose default migrator is kept with a WARNING. A private -db
+    # repository without login then only warns.
+    - name: "Resolve pgr migrator image — the app image is on the host or in its registry"
+      ansible.builtin.shell: >-
+        docker image inspect {{ _app }} >/dev/null 2>&1
+        || docker manifest inspect{{ ' --insecure' if _app_host in (insecure_registries | default([])) else '' }} {{ _app }} >/dev/null 2>&1
+      vars:
+        _app: "{{ pgr_services_image | quote }}"
+        _app_host: "{{ pgr_services_image.split('/')[0] }}"
+      register: pgr_services_app_present
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when:
+        - pgr_services_db_twin_check is not skipped
+        - pgr_services_db_twin_check.rc != 0
+        - not ansible_check_mode
+        - (pgr_services_db_twin_local.rc | default(1)) != 0
+        - pgr_services_db_twin_check.stderr is search('pull access denied')
+
     # Docker Hub answers "pull access denied, repository does not exist or may require
     # docker login" both for a missing repository and for a private one without login,
-    # so that answer stops the deploy too. A name with no namespace (pgr-services-db:<tag>)
-    # resolves to docker.io/library, which has no private repositories, so there that
-    # answer can only mean the twin does not exist.
+    # so that answer stops the deploy too, unless the app image is on this host or in its
+    # registry (above). A name with no namespace (pgr-services-db:<tag>) resolves to
+    # docker.io/library, which has no private repositories, so there that answer can only
+    # mean the twin does not exist.
     - name: "Resolve pgr migrator image — stop when the registry cannot be asked"
       ansible.builtin.fail:
         msg: >-
@@ -1612,7 +1636,8 @@
         - not ansible_check_mode
         - (pgr_services_db_twin_local.rc | default(1)) != 0
         - >-
-          (pgr_services_db_twin_check.stderr is search('pull access denied') and '/' in pgr_services_db_twin)
+          (pgr_services_db_twin_check.stderr is search('pull access denied') and '/' in pgr_services_db_twin
+           and (pgr_services_app_present.rc | default(1)) != 0)
           or (pgr_services_db_twin_check.stderr is not search('pull access denied')
               and pgr_services_db_twin_check.stderr is not search('manifest unknown|name unknown|no such manifest|not found$'))
 
