@@ -43,10 +43,8 @@ SET isactive = false, lastmodifiedby = 'pgr-services-migration',
     lastmodifiedtime = (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint
 WHERE d.createdby = 'pgr-services-migration' AND d.isactive
   AND d.tenantid IN (SELECT tenantid FROM off)
-  AND ((d.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-        AND d.data->>'url' = '/pgr-services/v2/request/_chronology')
-    OR (d.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
-        AND EXISTS (SELECT 1 FROM off_ids i WHERE i.tenantid = d.tenantid AND i.id = d.data->>'actionid')));
+  AND d.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
+  AND EXISTS (SELECT 1 FROM off_ids i WHERE i.tenantid = d.tenantid AND i.id = d.data->>'actionid');
 
 -- 2. The action, in each action master the tenant uses, where it is missing. It keeps an id
 --    the tenant already gave it, else takes the seed's 2635 when free, else the next free id.
@@ -266,7 +264,7 @@ BEGIN
                         AND c.data->>'url' = '/pgr-services/v2/request/_chronology')
   LOOP
     IF r.inactive THEN
-      RAISE WARNING 'tenant %: the _chronology action in % is inactive. If this master should have it, re-activate it through mdms-v2 _update with isActive true.',
+      RAISE WARNING 'tenant %: the _chronology action in % is inactive. If this master should have it, re-activate it through mdms-v2 _update with isActive true. If the action should be off, deactivate it in every action master the same way: an active copy in any master keeps it on.',
         r.tenantid, r.schemacode;
     ELSE
       RAISE WARNING 'tenant %: % has no _chronology action because its key is held by another row. Fix that row, then run local-setup/scripts/citizen-chronology-rbac.py with ACTION_ID=% (it defaults to 2635).',
