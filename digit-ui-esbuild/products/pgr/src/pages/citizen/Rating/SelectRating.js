@@ -15,7 +15,6 @@ import {
 
 import { updateComplaints } from "../../../redux/actions/index";
 import { mergeAdditionalDetail } from "../../../utils/additionalDetail";
-import { findLatestAssigneeUuidByRole } from "../../../utils/workflowAssignee";
 import { EV, trackE, trackApiError } from "../../../utils/analytics";
 
 // i18n fallback — when a translation key is unavailable, surface the
@@ -182,56 +181,24 @@ const SelectRating = ({ parentRoute }) => {
       complaintDetails.service.additionalDetail,
       { ratingFeedback: selections.join(",") }
     );
-    // CCSD-2167: RATE routes the complaint to the CASE MANAGER who last handled
-    // it — the FE's job is to PASS that user id. Found by walking the workflow
-    // history for CMS_CASE_MANAGER (utils/workflowAssignee); omitted when none
-    // is found (a complaint with no case manager, or the non-CMS workflow), so
-    // the payload matches pre-2167 in that case. hrmsAssignes mirrors assignes,
-    // as the employee ASSIGN payload does (PGRDetails.js).
-    //
-    // KNOWN BACKEND GAP (owned by the backend team, per product decision):
-    // RATE currently transitions to a TERMINAL state (CLOSEDAFTERRESOLUTION /
-    // CLOSEDAFTERREJECTION) and egov-workflow-v2 rejects an assignee on a
-    // terminal transition — verified: 400 INVALID_ASSIGNEE. The FE sends the id
-    // as required; the backend will be changed to accept the assignee on the
-    // RATE transition. Until that lands, rating a complaint that HAS a case
-    // manager in history will 400 on this env — expected and tracked.
-    // Search at the COMPLAINT's tenant (its process instances live where it
-    // was filed, e.g. mz.ige) — a state-tenant search silently finds nothing
-    // on city-tenanted complaints and the derivation becomes a no-op.
-    const wfTenant = complaintDetails?.service?.tenantId || Digit.ULBService.getStateId();
-    const businessId = complaintDetails?.service?.serviceRequestId || id;
-    const caseManagerUuid = await findLatestAssigneeUuidByRole(wfTenant, businessId, "CMS_CASE_MANAGER");
+    // CCSD-2167 routing (RATE -> the case manager) is decided by pgr-services
+    // from the complaint's history: the app no longer reads the raw workflow
+    // search, which answers any complaint number with the complainant's details
+    // (#246). RATE closes the complaint, so the server sends no assignee — the
+    // workflow refuses one on a terminal transition.
     complaintDetails.workflow = {
       action: "RATE",
       comments,
       verificationDocuments: [],
-      ...(caseManagerUuid ? { assignes: [caseManagerUuid], hrmsAssignes: [caseManagerUuid] } : {}),
     };
 
     try {
       // Await — Response.js reads the redux slice on mount and a race
       // here used to leave it blank (CCRS#473).
-      try {
-        await updateComplaint({
-          service: complaintDetails.service,
-          workflow: complaintDetails.workflow,
-        });
-      } catch (err) {
-        // KNOWN BACKEND GAP fallback: the backend still rejects an assignee on
-        // the terminal RATE transition (400 INVALID_ASSIGNEE). Sending the
-        // case-manager id is the requirement — but a citizen must NEVER be
-        // unable to rate because of it. Retry once without the assignee; when
-        // the backend change lands this branch simply stops firing.
-        if (!caseManagerUuid) throw err;
-        console.warn("RATE with assignee rejected by backend (terminal-state gap) — retrying without assignee", err);
-        const { assignes, hrmsAssignes, ...workflowNoAssignee } = complaintDetails.workflow;
-        complaintDetails.workflow = workflowNoAssignee;
-        await updateComplaint({
-          service: complaintDetails.service,
-          workflow: workflowNoAssignee,
-        });
-      }
+      await updateComplaint({
+        service: complaintDetails.service,
+        workflow: complaintDetails.workflow,
+      });
       // Invalidate the cached complaint-details + complaints-list
       // queries so when the citizen navigates back to /complaint-
       // details the page refetches with the freshly-saved rating.

@@ -5494,5 +5494,26 @@
     "actioncode": "",
     "tenantId": "{tenantid}",
     "id": 2354
+  },
+  {
+    "rolecode": "EMPLOYEE",
+    "actionid": 2635,
+    "actioncode": "",
+    "tenantId": "{tenantid}",
+    "id": 2355
+  },
+  {
+    "rolecode": "SUPERUSER",
+    "actionid": 2635,
+    "actioncode": "",
+    "tenantId": "{tenantid}",
+    "id": 2356
+  },
+  {
+    "rolecode": "WORKFLOW_ADMIN",
+    "actionid": 2635,
+    "actioncode": "",
+    "tenantId": "{tenantid}",
+    "id": 2357
   }
 ]
