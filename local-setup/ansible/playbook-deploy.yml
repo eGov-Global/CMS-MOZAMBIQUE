@@ -3094,6 +3094,35 @@
         executable: /bin/bash
       changed_when: false
 
+    # When the pgr migrator is a copy already on the host (its pull failed), compare it with
+    # the app image about to start. CI builds both in one job, minutes apart; a copy built
+    # more than an hour before the app is likely an older migrator (e.g. a moving tag whose
+    # newer migrator could not be pulled), and migrations newer than it would not run.
+    - name: "pgr migrator — build times of the app image and the host copy"
+      ansible.builtin.command:
+        argv: [docker, image, inspect, --format, '{{ "{{" }}.Created{{ "}}" }}', "{{ pgr_services_image }}", "{{ pgr_services_db_image }}"]
+      register: pgr_services_db_created
+      changed_when: false
+      failed_when: false
+      when: (pgr_services_db_twin_local.rc | default(1)) == 0
+
+    - name: "pgr migrator — WARN when the host copy is older than the app image"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: {{ pgr_services_db_image }} is a copy already on this host (its pull failed)
+          and was built {{ ((_gap | float) / 3600) | round(1) }} hours before {{ pgr_services_image }},
+          so it may be an older pgr migrator and migrations newer than it will not run. Pull it
+          again, or set pgr_services_db_image in host_vars to the migrator built with this app image.
+      vars:
+        _times: "{{ pgr_services_db_created.stdout_lines | default([]) }}"
+        _gap: >-
+          {{ ((_times[0] | regex_replace('\.[0-9]+', '') | to_datetime('%Y-%m-%dT%H:%M:%S%z'))
+              - (_times[1] | regex_replace('\.[0-9]+', '') | to_datetime('%Y-%m-%dT%H:%M:%S%z'))).total_seconds() }}
+      when:
+        - (pgr_services_db_created.rc | default(1)) == 0
+        - (pgr_services_db_created.stdout_lines | default([])) | length == 2
+        - (_gap | float) > 3600
+
     - name: Start DIGIT stack (Linux/Debian)
       shell: |
         set -o pipefail
