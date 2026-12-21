@@ -1,0 +1,17 @@
+# Java4Shell (CVE-2026-114938): move an eGov Java 17 app (distroless layout)
+# onto the patched Temurin 17 runtime.
+ARG SRC_IMAGE
+
+# Old image: only used to take the app file out of it
+FROM ${SRC_IMAGE} AS src
+
+# Patched Java 17
+FROM eclipse-temurin:17-jre
+WORKDIR /opt/egov
+
+# App file: one jar, no start script
+COPY --from=src /opt/egov/application.jar /opt/egov/application.jar
+
+# Same non-root user and start command as the old image
+USER 65532:65532
+ENTRYPOINT ["java", "-jar", "application.jar"]
