@@ -53,9 +53,9 @@ WHERE d.createdby = 'pgr-services-migration' AND d.lastmodifiedby = 'pgr-service
         AND EXISTS (SELECT 1 FROM off_ids i WHERE i.tenantid = d.tenantid AND i.id = d.data->>'actionid')));
 
 -- 2. On a tenant with a leftover, no active copy someone made, and the action not off,
---    re-activate the action rows the migrations added and then deactivated, then their
---    grants when the action is active and its id is used by no other action. Each tenant
---    changed is reported.
+--    re-activate the action rows the migrations added that were deactivated after they
+--    were created (by V20261217000000, or by SQL), then their grants when the action is
+--    active and its id is used by no other action. Each tenant changed is reported.
 DO $$
 DECLARE
   r record;
@@ -118,7 +118,7 @@ BEGIN
     GET DIAGNOSTICS n_grants = ROW_COUNT;
 
     IF n_actions + n_grants > 0 THEN
-      RAISE WARNING 'tenant %: re-activated % _chronology action rows and % grants that V20261217000000 deactivated because of an inactive copy nobody changed. If the action or a grant was switched off on purpose, deactivate it again through mdms-v2 _update with isActive false.',
+      RAISE WARNING 'tenant %: re-activated % _chronology action rows and % grants that were deactivated after they were created, by V20261217000000 because of an inactive copy nobody changed, or by SQL. If the action or a grant was switched off on purpose, deactivate it again through mdms-v2 _update with isActive false.',
         r.tenantid, n_actions, n_grants;
     END IF;
   END LOOP;
