@@ -770,7 +770,7 @@ services:
       - egov-network
 
   pgr-services:
-    image: ${PGR_SERVICES_IMAGE:-egovio/pgr-services:pgr-chronology-followups-0b2a6a1}
+    image: ${PGR_SERVICES_IMAGE:-egovio/pgr-services:pgr-chronology-followups-f65ac7a}
     container_name: pgr-services
     depends_on:
       pgbouncer:
