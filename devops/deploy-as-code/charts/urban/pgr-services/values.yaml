@@ -17,7 +17,7 @@ initContainers:
     schemaTable: "pgr_services_schema"
     image:
       repository: "pgr-services-db"
-      tag: "pgr-chronology-followups-4c113aa"
+      tag: "pgr-chronology-followups-c09ebe6"
     env: |
         {{- if index .Values "pgr-ismultischema-enabled" }}        
         - name: SCHEMA_NAME
@@ -55,7 +55,7 @@ initContainers:
 # stay in step. The -db initContainer above uses the same tag.
 image:
   repository: "pgr-services"
-  tag: "pgr-chronology-followups-4c113aa"
+  tag: "pgr-chronology-followups-c09ebe6"
 replicas: "1"
 healthChecks:
   enabled: true
