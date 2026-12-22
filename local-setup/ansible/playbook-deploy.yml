@@ -1554,12 +1554,13 @@
     # so a tag that moves (e.g. nightly) is refreshed. When the pull fails, a copy already
     # on the host is used (NOTE), and a WARNING follows when it was built well before the
     # app image. Without one: when the registry answers that the twin does not exist, or
-    # answers "pull access denied" for an app image built on this host (not in its registry),
-    # the compose default migrator is kept with a WARNING; any other error (registry
-    # unreachable, login refused) stops the deploy. A --check run only inspects, never
-    # pulls. pgr_services_db_image in host_vars skips all of this. A run started with
-    # --start-at-task past these tasks skips them; digit.env.j2 then builds the twin name
-    # itself, unchecked, and a task after the .env write warns about it.
+    # answers "pull access denied" for an app image built on this host (its registry answers
+    # that the app image does not exist), the compose default migrator is kept with a
+    # WARNING; any other error (registry unreachable, login refused) stops the deploy.
+    # A --check run only inspects, never pulls. pgr_services_db_image in host_vars skips all
+    # of this. A run started with --start-at-task past these tasks skips them; digit.env.j2
+    # then builds the twin name itself, unchecked, and a task after the .env write warns
+    # about it.
     - name: "Resolve pgr migrator image — the -db twin of pgr_services_image"
       ansible.builtin.set_fact:
         pgr_services_db_twin: >-
@@ -1596,14 +1597,17 @@
         - pgr_services_db_twin_check.rc != 0
         - not ansible_check_mode
 
-    # When the app image is on this host but not in its registry (built on the host, so it
-    # has no -db twin), "pull access denied" on the twin is taken to mean the twin does not
-    # exist, and the compose default migrator is kept with a WARNING. An app image that the
-    # registry has still stops the deploy on that answer: its twin may be private.
+    # When the app image is on this host and its registry answers that the image does not
+    # exist (built on the host, so it has no -db twin), "pull access denied" on the twin is
+    # taken to mean the twin does not exist, and the compose default migrator is kept with a
+    # WARNING. Any other answer (the image is there, access denied, login expired, registry
+    # unreachable, a docker CLI without manifest) still stops the deploy: the twin may be
+    # private.
     - name: "Resolve pgr migrator image — the app image was built on this host"
       ansible.builtin.shell: >-
         docker image inspect {{ _app }} >/dev/null 2>&1
-        && ! docker manifest inspect{{ ' --insecure' if _app_host in (insecure_registries | default([])) else '' }} {{ _app }} >/dev/null 2>&1
+        && docker manifest inspect{{ ' --insecure' if _app_host in (insecure_registries | default([])) else '' }} {{ _app }} 2>&1 >/dev/null
+        | grep -qiE 'no such manifest|manifest unknown|name unknown'
       vars:
         _app: "{{ pgr_services_image | quote }}"
         _app_host: "{{ pgr_services_image.split('/')[0] }}"
