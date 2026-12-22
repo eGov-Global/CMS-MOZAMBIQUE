@@ -1,15 +1,17 @@
--- Corrects what V20261217000000 did to the /pgr-services/v2/request/_chronology action, on
--- every database, whichever text of V20261217000000 ran there. Flyway applies each version
--- once, so the correction is a new version. The action is left off on a tenant only when
--- someone switched it off and no active copy someone made or re-activated is left:
+-- Corrects what V20261217000000 did to the /pgr-services/v2/request/_chronology action.
+-- Flyway applies each version once, so the correction is a new version. The action is left
+-- off on a tenant only when someone switched it off and no active copy someone made or
+-- re-activated is left:
 --   - a copy someone deactivated (changed after it was created, as mdms-v2 _update does)
 --     keeps it off, even when V20261214000000 added an active copy in the other action
---     master: that copy and its grants are deactivated;
+--     master: that copy and its grants are deactivated, with a WARNING;
 --   - a copy that was inactive from the start (a leftover) keeps it off only when
 --     V20261214000000 added no copy on that tenant. Where V20261217000000 deactivated the
---     added copy and grants because of such a leftover, they are re-activated.
--- Only rows V20261214000000 or V20261217000000 made and nobody changed since are touched.
--- Safe to re-run. egov-accesscontrol caches these masters: restart it afterwards.
+--     added copy and grants because of such a leftover, they are re-activated, with a
+--     WARNING per tenant: a copy deactivated by direct SQL looks the same as a leftover.
+-- Only rows the migrations made and last changed are touched, and re-activation happens
+-- only on tenants with a leftover. Safe to re-run. egov-accesscontrol caches these masters:
+-- restart it afterwards.
 
 -- 1. Where the action is off, deactivate the action rows and grants the migrations added.
 --    A grant is touched only when its action id is used by no other action.
@@ -49,65 +51,71 @@ WHERE d.createdby = 'pgr-services-migration' AND d.lastmodifiedby = 'pgr-service
     OR (d.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
         AND EXISTS (SELECT 1 FROM off_ids i WHERE i.tenantid = d.tenantid AND i.id = d.data->>'actionid')));
 
--- 2. Elsewhere, re-activate the action rows the migrations added and then deactivated.
-WITH off AS (
-  SELECT DISTINCT i.tenantid FROM eg_mdms_data i
-  WHERE i.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-    AND i.data->>'url' = '/pgr-services/v2/request/_chronology'
-    AND NOT i.isactive AND i.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
-    AND NOT EXISTS (SELECT 1 FROM eg_mdms_data a
-                    WHERE a.tenantid = i.tenantid AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                      AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
-                      AND a.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration')
-    AND (i.lastmodifiedtime > i.createdtime
-         OR NOT EXISTS (SELECT 1 FROM eg_mdms_data m
-                        WHERE m.tenantid = i.tenantid AND m.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                          AND m.data->>'url' = '/pgr-services/v2/request/_chronology'
-                          AND m.createdby = 'pgr-services-migration' AND m.lastmodifiedby = 'pgr-services-migration'))
-)
-UPDATE eg_mdms_data d
-SET isactive = true, lastmodifiedby = 'pgr-services-migration',
-    lastmodifiedtime = (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint
-WHERE d.createdby = 'pgr-services-migration' AND d.lastmodifiedby = 'pgr-services-migration' AND NOT d.isactive
-  AND d.tenantid NOT IN (SELECT tenantid FROM off)
-  AND d.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-  AND d.data->>'url' = '/pgr-services/v2/request/_chronology';
+-- 2. On a tenant with a leftover where the action is not off, re-activate the action rows
+--    the migrations added and then deactivated, then their grants when the action is active
+--    and its id is used by no other action. Each tenant changed is reported.
+DO $$
+DECLARE
+  r record;
+  n_actions bigint;
+  n_grants bigint;
+BEGIN
+  FOR r IN
+    SELECT DISTINCT l.tenantid FROM eg_mdms_data l
+    WHERE l.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+      AND l.data->>'url' = '/pgr-services/v2/request/_chronology'
+      AND NOT l.isactive AND l.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
+      AND l.lastmodifiedtime = l.createdtime
+      AND l.tenantid NOT IN (
+        SELECT i.tenantid FROM eg_mdms_data i
+        WHERE i.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+          AND i.data->>'url' = '/pgr-services/v2/request/_chronology'
+          AND NOT i.isactive AND i.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
+          AND NOT EXISTS (SELECT 1 FROM eg_mdms_data a
+                          WHERE a.tenantid = i.tenantid AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+                            AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
+                            AND a.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration')
+          AND (i.lastmodifiedtime > i.createdtime
+               OR NOT EXISTS (SELECT 1 FROM eg_mdms_data m
+                              WHERE m.tenantid = i.tenantid AND m.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+                                AND m.data->>'url' = '/pgr-services/v2/request/_chronology'
+                                AND m.createdby = 'pgr-services-migration' AND m.lastmodifiedby = 'pgr-services-migration')))
+  LOOP
+    UPDATE eg_mdms_data d
+    SET isactive = true, lastmodifiedby = 'pgr-services-migration',
+        lastmodifiedtime = (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint
+    WHERE d.tenantid = r.tenantid
+      AND d.createdby = 'pgr-services-migration' AND d.lastmodifiedby = 'pgr-services-migration' AND NOT d.isactive
+      AND d.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+      AND d.data->>'url' = '/pgr-services/v2/request/_chronology';
+    GET DIAGNOSTICS n_actions = ROW_COUNT;
 
--- 3. There, re-activate the grants the migrations added and then deactivated, when their
---    action is active and its id is used by no other action.
-WITH off AS (
-  SELECT DISTINCT i.tenantid FROM eg_mdms_data i
-  WHERE i.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-    AND i.data->>'url' = '/pgr-services/v2/request/_chronology'
-    AND NOT i.isactive AND i.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
-    AND NOT EXISTS (SELECT 1 FROM eg_mdms_data a
-                    WHERE a.tenantid = i.tenantid AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                      AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
-                      AND a.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration')
-    AND (i.lastmodifiedtime > i.createdtime
-         OR NOT EXISTS (SELECT 1 FROM eg_mdms_data m
-                        WHERE m.tenantid = i.tenantid AND m.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                          AND m.data->>'url' = '/pgr-services/v2/request/_chronology'
-                          AND m.createdby = 'pgr-services-migration' AND m.lastmodifiedby = 'pgr-services-migration'))
-)
-UPDATE eg_mdms_data g
-SET isactive = true, lastmodifiedby = 'pgr-services-migration',
-    lastmodifiedtime = (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint
-WHERE g.createdby = 'pgr-services-migration' AND g.lastmodifiedby = 'pgr-services-migration' AND NOT g.isactive
-  AND g.tenantid NOT IN (SELECT tenantid FROM off)
-  AND g.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
-  AND EXISTS (SELECT 1 FROM eg_mdms_data a
-              WHERE a.tenantid = g.tenantid AND a.isactive
-                AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
-                AND a.data->>'id' = g.data->>'actionid')
-  AND NOT EXISTS (SELECT 1 FROM eg_mdms_data x
-                  WHERE x.tenantid = g.tenantid
-                    AND x.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                    AND x.data->>'id' = g.data->>'actionid'
-                    AND x.data->>'url' IS DISTINCT FROM '/pgr-services/v2/request/_chronology');
+    UPDATE eg_mdms_data g
+    SET isactive = true, lastmodifiedby = 'pgr-services-migration',
+        lastmodifiedtime = (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint
+    WHERE g.tenantid = r.tenantid
+      AND g.createdby = 'pgr-services-migration' AND g.lastmodifiedby = 'pgr-services-migration' AND NOT g.isactive
+      AND g.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
+      AND EXISTS (SELECT 1 FROM eg_mdms_data a
+                  WHERE a.tenantid = g.tenantid AND a.isactive
+                    AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+                    AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
+                    AND a.data->>'id' = g.data->>'actionid')
+      AND NOT EXISTS (SELECT 1 FROM eg_mdms_data x
+                      WHERE x.tenantid = g.tenantid
+                        AND x.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+                        AND x.data->>'id' = g.data->>'actionid'
+                        AND x.data->>'url' IS DISTINCT FROM '/pgr-services/v2/request/_chronology');
+    GET DIAGNOSTICS n_grants = ROW_COUNT;
 
--- 4. Report each tenant where the action is off because someone deactivated it while a
+    IF n_actions + n_grants > 0 THEN
+      RAISE WARNING 'tenant %: re-activated % _chronology action rows and % grants that V20261217000000 deactivated because of an inactive copy nobody changed. If the action or a grant was switched off on purpose, deactivate it again through mdms-v2 _update with isActive false.',
+        r.tenantid, n_actions, n_grants;
+    END IF;
+  END LOOP;
+END $$;
+
+-- 3. Report each tenant where the action is off because someone deactivated it while a
 --    copy the migrations added is left.
 DO $$
 DECLARE
