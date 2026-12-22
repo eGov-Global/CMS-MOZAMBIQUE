@@ -9,9 +9,10 @@
 --     added copy and grants because of such a leftover, they are re-activated, with a
 --     WARNING per tenant: a copy deactivated by direct SQL looks the same as a leftover.
 -- A copy with empty audit times counts as neither. Only rows the migrations made and last
--- changed are touched, and only those changed after they were created are re-activated,
--- so a migration row revoked by direct SQL stays off. Safe to re-run. egov-accesscontrol
--- caches these masters: restart it afterwards.
+-- changed are touched. Re-activation skips tenants with an active copy someone made, and
+-- rows not changed after they were created, so a migration row revoked by direct SQL stays
+-- off unless that SQL also changed its lastmodifiedtime. Safe to re-run.
+-- egov-accesscontrol caches these masters: restart it afterwards.
 
 -- 1. Where the action is off, deactivate the action rows and grants the migrations added.
 --    A grant is touched only when its action id is used by no other action.
@@ -51,9 +52,10 @@ WHERE d.createdby = 'pgr-services-migration' AND d.lastmodifiedby = 'pgr-service
     OR (d.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
         AND EXISTS (SELECT 1 FROM off_ids i WHERE i.tenantid = d.tenantid AND i.id = d.data->>'actionid')));
 
--- 2. On a tenant with a leftover where the action is not off, re-activate the action rows
---    the migrations added and then deactivated, then their grants when the action is active
---    and its id is used by no other action. Each tenant changed is reported.
+-- 2. On a tenant with a leftover, no active copy someone made, and the action not off,
+--    re-activate the action rows the migrations added and then deactivated, then their
+--    grants when the action is active and its id is used by no other action. Each tenant
+--    changed is reported.
 DO $$
 DECLARE
   r record;
@@ -66,6 +68,11 @@ BEGIN
       AND l.data->>'url' = '/pgr-services/v2/request/_chronology'
       AND NOT l.isactive AND l.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
       AND l.lastmodifiedtime = l.createdtime
+      AND NOT EXISTS (SELECT 1 FROM eg_mdms_data h
+                      WHERE h.tenantid = l.tenantid AND h.isactive
+                        AND h.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+                        AND h.data->>'url' = '/pgr-services/v2/request/_chronology'
+                        AND h.createdby IS DISTINCT FROM 'pgr-services-migration')
       AND l.tenantid NOT IN (
         SELECT i.tenantid FROM eg_mdms_data i
         WHERE i.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
