@@ -1554,9 +1554,10 @@
     # so a tag that moves (e.g. nightly) is refreshed. When the pull fails, a copy already
     # on the host is used (NOTE), and a WARNING follows when it was built well before the
     # app image. Without one: when the registry answers that the twin does not exist, or
-    # answers "pull access denied" for an app image built on this host (its registry answers
-    # that the app image does not exist), the compose default migrator is kept with a
-    # WARNING; any other error (registry unreachable, login refused) stops the deploy.
+    # answers "pull access denied" for a twin with no namespace or for an app image built on
+    # this host (its registry answers that the app image does not exist), the compose
+    # default migrator is kept with a WARNING; any other error (registry unreachable, login
+    # refused) stops the deploy.
     # A --check run only inspects, never pulls. pgr_services_db_image in host_vars skips all
     # of this. A run started with --start-at-task past these tasks skips them; digit.env.j2
     # then builds the twin name itself, unchecked, and a task after the .env write warns
