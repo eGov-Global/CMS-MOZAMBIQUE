@@ -1,17 +1,17 @@
 -- Corrects what V20261217000000 did to the /pgr-services/v2/request/_chronology action.
--- Flyway applies each version once, so the correction is a new version. The action is left
--- off on a tenant only when someone switched it off and no active copy someone made or
--- re-activated is left:
+-- Flyway applies each version once, so the correction is a new version. On a tenant with
+-- an inactive copy and no active copy someone made or re-activated:
 --   - a copy someone deactivated (changed after it was created, as mdms-v2 _update does)
---     keeps it off, even when V20261214000000 added an active copy in the other action
---     master: that copy and its grants are deactivated, with a WARNING;
+--     keeps the action off, even when V20261214000000 added an active copy in the other
+--     action master: that copy and its grants are deactivated, with a WARNING;
 --   - a copy that was inactive from the start (a leftover) keeps it off only when
 --     V20261214000000 added no copy on that tenant. Where V20261217000000 deactivated the
 --     added copy and grants because of such a leftover, they are re-activated, with a
 --     WARNING per tenant: a copy deactivated by direct SQL looks the same as a leftover.
--- Only rows the migrations made and last changed are touched, and re-activation happens
--- only on tenants with a leftover. Safe to re-run. egov-accesscontrol caches these masters:
--- restart it afterwards.
+-- A copy with empty audit times counts as neither. Only rows the migrations made and last
+-- changed are touched, and only those changed after they were created are re-activated,
+-- so a migration row revoked by direct SQL stays off. Safe to re-run. egov-accesscontrol
+-- caches these masters: restart it afterwards.
 
 -- 1. Where the action is off, deactivate the action rows and grants the migrations added.
 --    A grant is touched only when its action id is used by no other action.
@@ -86,6 +86,7 @@ BEGIN
         lastmodifiedtime = (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint
     WHERE d.tenantid = r.tenantid
       AND d.createdby = 'pgr-services-migration' AND d.lastmodifiedby = 'pgr-services-migration' AND NOT d.isactive
+      AND d.lastmodifiedtime > d.createdtime
       AND d.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
       AND d.data->>'url' = '/pgr-services/v2/request/_chronology';
     GET DIAGNOSTICS n_actions = ROW_COUNT;
@@ -95,6 +96,7 @@ BEGIN
         lastmodifiedtime = (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint
     WHERE g.tenantid = r.tenantid
       AND g.createdby = 'pgr-services-migration' AND g.lastmodifiedby = 'pgr-services-migration' AND NOT g.isactive
+      AND g.lastmodifiedtime > g.createdtime
       AND g.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
       AND EXISTS (SELECT 1 FROM eg_mdms_data a
                   WHERE a.tenantid = g.tenantid AND a.isactive
