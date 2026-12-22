@@ -1,10 +1,10 @@
 -- Re-checks the /pgr-services/v2/request/_chronology action that V20261214000000 adds to
 -- existing tenants. Flyway applies each version once, so a database where V20261214000000
 -- already ran gets these fixes only from a new version:
---   - an action someone deactivated is left off only when no action master has an active
---     copy, the one V20261214000000 added included: nothing is added on that tenant, and
---     the grants V20261214000000 added there are deactivated again. An inactive copy in
---     one master never switches off an active copy in the other;
+--   - an action someone deactivated, in either action master, is left off when no active
+--     copy is left that someone other than the migration made or re-activated: nothing is
+--     added on that tenant, and the action rows and grants V20261214000000 added there are
+--     deactivated again;
 --   - only an active action is granted;
 --   - the row key (uniqueidentifier) is checked before every insert, and a new action id
 --     skips keys already taken;
@@ -14,10 +14,9 @@
 -- Safe to re-run; changes nothing on a tenant without access-control masters.
 -- egov-accesscontrol caches these masters: restart it afterwards.
 
--- 1. Where someone deactivated the action and no action master has an active copy,
---    deactivate again the grants V20261214000000 added on that tenant. A grant is touched
---    only when its action id is used by no other action, so another action's grant is never
---    deactivated.
+-- 1. Where someone deactivated the action, deactivate again the action rows and grants that
+--    V20261214000000 added on that tenant. A grant is touched only when its action id is
+--    used by no other action, so another action's grant is never deactivated.
 WITH off AS (
   SELECT DISTINCT i.tenantid FROM eg_mdms_data i
   WHERE i.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
@@ -25,7 +24,8 @@ WITH off AS (
     AND NOT i.isactive AND i.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
     AND NOT EXISTS (SELECT 1 FROM eg_mdms_data a
                     WHERE a.tenantid = i.tenantid AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                      AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology')
+                      AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
+                      AND a.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration')
 ),
 off_ids AS (
   SELECT DISTINCT a.tenantid, a.data->>'id' AS id FROM eg_mdms_data a
@@ -43,8 +43,10 @@ SET isactive = false, lastmodifiedby = 'pgr-services-migration',
     lastmodifiedtime = (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint
 WHERE d.createdby = 'pgr-services-migration' AND d.isactive
   AND d.tenantid IN (SELECT tenantid FROM off)
-  AND d.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
-  AND EXISTS (SELECT 1 FROM off_ids i WHERE i.tenantid = d.tenantid AND i.id = d.data->>'actionid');
+  AND ((d.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
+        AND d.data->>'url' = '/pgr-services/v2/request/_chronology')
+    OR (d.schemacode = 'ACCESSCONTROL-ROLEACTIONS.roleactions'
+        AND EXISTS (SELECT 1 FROM off_ids i WHERE i.tenantid = d.tenantid AND i.id = d.data->>'actionid')));
 
 -- 2. The action, in each action master the tenant uses, where it is missing. It keeps an id
 --    the tenant already gave it, else takes the seed's 2635 when free, else the next free id.
@@ -55,7 +57,8 @@ WITH off AS (
     AND NOT i.isactive AND i.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
     AND NOT EXISTS (SELECT 1 FROM eg_mdms_data a
                     WHERE a.tenantid = i.tenantid AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                      AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology')
+                      AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
+                      AND a.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration')
 ),
 masters AS (
   SELECT DISTINCT tenantid, schemacode FROM eg_mdms_data
@@ -125,7 +128,8 @@ WITH off AS (
     AND NOT i.isactive AND i.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
     AND NOT EXISTS (SELECT 1 FROM eg_mdms_data a
                     WHERE a.tenantid = i.tenantid AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                      AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology')
+                      AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
+                      AND a.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration')
 ),
 action_ids AS (
   SELECT tenantid, data->>'url' AS url, data->>'id' AS id, isactive FROM eg_mdms_data
@@ -198,7 +202,8 @@ BEGIN
             AND NOT i.isactive AND i.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
             AND NOT EXISTS (SELECT 1 FROM eg_mdms_data a
                             WHERE a.tenantid = i.tenantid AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                              AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology')) o
+                              AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
+                              AND a.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration')) o
   LOOP
     RAISE WARNING 'tenant %: the _chronology action (id %) is deactivated, so it was left off and no grants were added. To turn it on, re-activate its action rows and grants through mdms-v2 _update with isActive true (citizen-chronology-rbac.py only creates rows); then local-setup/scripts/citizen-chronology-rbac.py with ACTION_ID set to that id adds any grant still missing.',
       r.tenantid, r.ids;
@@ -226,8 +231,8 @@ BEGIN
       r.tenantid, r.id;
   END LOOP;
   -- A master still without an active action, on a tenant none of the checks above covers:
-  -- its action row is inactive (deactivated by direct SQL, or by someone while an active
-  -- copy in another master keeps the tenant on), or it has no row because
+  -- its action row is inactive (deactivated earlier by this migration, by direct SQL, or
+  -- by someone while another active copy keeps the tenant on), or it has no row because
   -- the action's key is held by another row there.
   FOR r IN
     SELECT DISTINCT m.tenantid, m.schemacode,
@@ -252,7 +257,8 @@ BEGIN
                         AND ((NOT c.isactive AND c.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
                               AND NOT EXISTS (SELECT 1 FROM eg_mdms_data a
                                               WHERE a.tenantid = c.tenantid AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                                                AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'))
+                                                AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
+                                                AND a.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'))
                              OR c.data->>'id' IS NULL OR c.data->>'id' !~ '^[0-9]{1,18}$'
                              OR EXISTS (SELECT 1 FROM eg_mdms_data o
                                         WHERE o.tenantid = c.tenantid
@@ -264,7 +270,7 @@ BEGIN
                         AND c.data->>'url' = '/pgr-services/v2/request/_chronology')
   LOOP
     IF r.inactive THEN
-      RAISE WARNING 'tenant %: the _chronology action in % is inactive. If this master should have it, re-activate it through mdms-v2 _update with isActive true. If the action should be off, deactivate it in every action master the same way: an active copy in any master keeps it on.',
+      RAISE WARNING 'tenant %: the _chronology action in % is inactive. If this master should have it, re-activate it through mdms-v2 _update with isActive true.',
         r.tenantid, r.schemacode;
     ELSE
       RAISE WARNING 'tenant %: % has no _chronology action because its key is held by another row. Fix that row, then run local-setup/scripts/citizen-chronology-rbac.py with ACTION_ID=% (it defaults to 2635).',
@@ -297,7 +303,8 @@ BEGIN
                         AND NOT x.isactive AND x.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'
                         AND NOT EXISTS (SELECT 1 FROM eg_mdms_data a
                                         WHERE a.tenantid = x.tenantid AND a.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
-                                          AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'))
+                                          AND a.isactive AND a.data->>'url' = '/pgr-services/v2/request/_chronology'
+                                          AND a.lastmodifiedby IS DISTINCT FROM 'pgr-services-migration'))
       AND NOT EXISTS (SELECT 1 FROM eg_mdms_data o
                       WHERE o.tenantid = ra.tenantid
                         AND o.schemacode IN ('ACCESSCONTROL-ACTIONS-TEST.actions-test', 'ACCESSCONTROL-ACTIONS.actions')
