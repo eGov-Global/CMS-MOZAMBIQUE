@@ -29,7 +29,7 @@ if CI_MODE:
     pgr_image_exists = str(local('docker images -q pgr-services-dev:latest 2>/dev/null || echo "missing"', quiet=True)).strip()
     if pgr_image_exists == '' or 'missing' in pgr_image_exists:
         print('pgr-services-dev not found, pulling from Docker Hub...')
-        local('docker pull egovio/pgr-services:pgr-chronology-followups-98c0c9e && docker tag egovio/pgr-services:pgr-chronology-followups-98c0c9e pgr-services-dev:latest')
+        local('docker pull egovio/pgr-services:pgr-chronology-followups-9a884e2 && docker tag egovio/pgr-services:pgr-chronology-followups-9a884e2 pgr-services-dev:latest')
 else:
     # Local Dev Mode: Compile Java locally, then sync to container for fast hot reload
     # Requires: mvn installed locally
