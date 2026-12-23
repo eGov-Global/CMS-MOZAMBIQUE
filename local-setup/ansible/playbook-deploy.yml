@@ -3145,12 +3145,16 @@
           again, or set pgr_services_db_image in host_vars to the migrator built with this app image.
       vars:
         _times: "{{ pgr_services_db_created.stdout_lines | default([]) }}"
+        # Both build times must look like RFC 3339 (Docker can print an empty one), so the
+        # parse below cannot fail and stop the deploy over an advisory warning.
+        _rfc3339: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})$'
         _gap: >-
           {{ ((_times[0] | regex_replace('\.[0-9]+', '') | to_datetime('%Y-%m-%dT%H:%M:%S%z'))
               - (_times[1] | regex_replace('\.[0-9]+', '') | to_datetime('%Y-%m-%dT%H:%M:%S%z'))).total_seconds() }}
       when:
         - (pgr_services_db_created.rc | default(1)) == 0
         - (pgr_services_db_created.stdout_lines | default([])) | length == 2
+        - (pgr_services_db_created.stdout_lines | select('match', _rfc3339) | list | length) == 2
         - (_gap | float) > 3600
 
     - name: Start DIGIT stack (Linux/Debian)
