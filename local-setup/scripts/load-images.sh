@@ -36,7 +36,7 @@ IMAGES=(
   "egovio/egov-url-shortening:v2.9.2-4a60f20"
 
   # App Services
-  "egovio/pgr-services:pgr-chronology-migration-6fc65dd"
+  "egovio/pgr-services:pgr-chronology-followups-1441e89"
   "egovio/digit-ui:dev-ff0db90"
 )
 
