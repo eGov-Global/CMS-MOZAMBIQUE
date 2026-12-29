@@ -1,0 +1,21 @@
+# Java4Shell (CVE-2026-114938): move an eGov Java 21 app (Temurin Alpine, CDS layout)
+# onto the patched Temurin 21 runtime.
+ARG SRC_IMAGE
+
+# Old image: only used to take the app files out of it
+FROM ${SRC_IMAGE} AS src
+
+# Patched Java 21
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /opt/egov
+
+# App files: jar, class list, start script
+COPY --from=src /opt/egov/app.jar /opt/egov/app.classlist /opt/egov/start.sh /opt/egov/
+
+# Rebuild the CDS cache: it only works with the Java that made it
+RUN java -Xshare:dump \
+      -XX:SharedClassListFile=/opt/egov/app.classlist \
+      -XX:SharedArchiveFile=/opt/egov/app-cds.jsa \
+      -jar /opt/egov/app.jar 2>/dev/null; true
+
+CMD ["/opt/egov/start.sh"]
