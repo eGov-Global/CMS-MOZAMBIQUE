@@ -21,6 +21,7 @@ services:
     environment:
       CITIZEN_REGISTRATION_WITHLOGIN_ENABLED: "true"
       OTP_VALIDATION_REGISTER_MANDATORY: "false"
+      EGOV_OTP_HOST: http://otp-publisher:3030
 
   user-otp:
     environment:
@@ -174,3 +175,8 @@ services:
     cap_drop: [ALL]
     networks:
       - egov-network
+  kong:
+    environment:
+      KONG_TRUSTED_IPS: 127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      KONG_REAL_IP_HEADER: X-Forwarded-For
+      KONG_REAL_IP_RECURSIVE: "on"

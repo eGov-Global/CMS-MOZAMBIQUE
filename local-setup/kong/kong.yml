@@ -582,6 +582,13 @@ services:
     strip_path: false
     methods:
     - POST
+    plugins:
+    - name: rate-limiting
+      config:
+        minute: 10
+        policy: local
+        limit_by: ip
+        fault_tolerant: true
 # /user-otp/v1/_send — routed to otp-publisher (mints OTP, caches in Redis,
 # publishes OTP.SEND to Kafka for novu-bridge delivery). See
 # utilities/otp-publisher/README.md. otp-publisher only runs under the
@@ -592,6 +599,13 @@ services:
   tags:
   - core
   - auth
+  plugins:
+  - name: rate-limiting
+    config:
+      minute: 3
+      policy: local
+      limit_by: ip
+      fault_tolerant: true
   routes:
   - name: user-otp-route
     paths:
@@ -1105,6 +1119,13 @@ services:
     paths:
     - /otp
     strip_path: false
+    plugins:
+    - name: rate-limiting
+      config:
+        minute: 10
+        policy: local
+        limit_by: ip
+        fault_tolerant: true
 # User event mock — returns empty events (service not deployed)
 - name: user-event-mock
   url: http://localhost:9999
