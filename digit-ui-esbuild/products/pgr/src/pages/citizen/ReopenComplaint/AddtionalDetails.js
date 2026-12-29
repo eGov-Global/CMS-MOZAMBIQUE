@@ -9,7 +9,6 @@ import { BackButton, Card, CardHeader, CardText, CardLabelError, TextArea, Submi
 import { updateComplaints } from "../../../redux/actions/index";
 import { LOCALIZATION_KEY } from "../../../constants/Localization";
 import { mergeAdditionalDetail } from "../../../utils/additionalDetail";
-import { findLatestAssigneeUuidByRole } from "../../../utils/workflowAssignee";
 import { EV, trackE } from "../../../utils/analytics";
 
 const AddtionalDetails = (props) => {
@@ -84,17 +83,18 @@ const AddtionalDetails = (props) => {
     }
     let reopenDetails = Digit.SessionStorage.get(`reopen.${id}`);
     if (complaintDetails) {
-      // CCSD-2167: find the Supervisor from the complaint's workflow history.
-      // Complaint's tenant, not the state root — see SelectRating.js note.
+      // CCSD-2167: the reopen goes back to the supervisor who handled the
+      // complaint. pgr-services picks that officer from the complaint's history,
+      // so the app sends no assignee and needs no raw workflow search, which
+      // answers any complaint number with the complainant's details (#246).
+      // Complaint's tenant, not the state root: its records live where it was filed.
       const wfTenant = complaintDetails?.service?.tenantId || Digit.ULBService.getStateId();
       const businessId = complaintDetails?.service?.serviceRequestId || id;
-      const supervisorUuid = await findLatestAssigneeUuidByRole(wfTenant, businessId, "CMS_SUPERVISOR");
-      const assignes = supervisorUuid ? [supervisorUuid] : [];
       complaintDetails.workflow = getUpdatedWorkflow(
         reopenDetails,
         // complaintDetails,
         "REOPEN",
-        assignes
+        []
       );
       // `department` is linked at ASSIGN time: the employee action modal stamps
       // the picked assignee's HRMS department onto additionalDetail.department
