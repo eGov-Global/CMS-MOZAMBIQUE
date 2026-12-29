@@ -1552,13 +1552,16 @@
     # both with the same tag). An app image built by hand has no twin, and a missing
     # migrator image stops pgr-services from starting. A real run always pulls the twin,
     # so a tag that moves (e.g. nightly) is refreshed. When the pull fails, a copy already
-    # on the host is used (NOTE). Without one: when the registry answers that the twin
-    # does not exist, the compose default migrator is kept with a WARNING; any other
-    # error (registry unreachable, login refused, a private repository) stops the
-    # deploy. A --check run only inspects, never pulls. pgr_services_db_image in
-    # host_vars skips all of this. A run started with --start-at-task past these tasks
-    # skips them; digit.env.j2 then builds the twin name itself, unchecked, and a task
-    # after the .env write warns about it.
+    # on the host is used (NOTE), and a WARNING follows when it was built well before the
+    # app image. Without one: when the registry answers that the twin does not exist, or
+    # answers "pull access denied" for a twin with no namespace or for an app image built on
+    # this host (its registry answers that the app image does not exist), the compose
+    # default migrator is kept with a WARNING; any other error (registry unreachable, login
+    # refused) stops the deploy.
+    # A --check run only inspects, never pulls. pgr_services_db_image in host_vars skips all
+    # of this. A run started with --start-at-task past these tasks skips them; digit.env.j2
+    # then builds the twin name itself, unchecked, and a task after the .env write warns
+    # about it.
     - name: "Resolve pgr migrator image — the -db twin of pgr_services_image"
       ansible.builtin.set_fact:
         pgr_services_db_twin: >-
@@ -1595,11 +1598,37 @@
         - pgr_services_db_twin_check.rc != 0
         - not ansible_check_mode
 
+    # When the app image is on this host and its registry answers that the image does not
+    # exist (built on the host, so it has no -db twin), "pull access denied" on the twin is
+    # taken to mean the twin does not exist, and the compose default migrator is kept with a
+    # WARNING. Any other answer (the image is there, access denied, login expired, registry
+    # unreachable, a docker CLI without manifest) still stops the deploy: the twin may be
+    # private.
+    - name: "Resolve pgr migrator image — the app image was built on this host"
+      ansible.builtin.shell: >-
+        docker image inspect {{ _app }} >/dev/null 2>&1
+        && docker manifest inspect{{ ' --insecure' if _app_host in (insecure_registries | default([])) else '' }} {{ _app }} 2>&1 >/dev/null
+        | grep -qiE 'no such manifest|manifest unknown|name unknown'
+      vars:
+        _app: "{{ pgr_services_image | quote }}"
+        _app_host: "{{ pgr_services_image.split('/')[0] }}"
+      register: pgr_services_app_host_only
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when:
+        - pgr_services_db_twin_check is not skipped
+        - pgr_services_db_twin_check.rc != 0
+        - not ansible_check_mode
+        - (pgr_services_db_twin_local.rc | default(1)) != 0
+        - pgr_services_db_twin_check.stderr is search('pull access denied')
+
     # Docker Hub answers "pull access denied, repository does not exist or may require
     # docker login" both for a missing repository and for a private one without login,
-    # so that answer stops the deploy too. A name with no namespace (pgr-services-db:<tag>)
-    # resolves to docker.io/library, which has no private repositories, so there that
-    # answer can only mean the twin does not exist.
+    # so that answer stops the deploy too, unless the app image was built on this host
+    # (above). A name with no namespace (pgr-services-db:<tag>) resolves to
+    # docker.io/library, which has no private repositories, so there that answer can only
+    # mean the twin does not exist.
     - name: "Resolve pgr migrator image — stop when the registry cannot be asked"
       ansible.builtin.fail:
         msg: >-
@@ -1612,7 +1641,8 @@
         - not ansible_check_mode
         - (pgr_services_db_twin_local.rc | default(1)) != 0
         - >-
-          (pgr_services_db_twin_check.stderr is search('pull access denied') and '/' in pgr_services_db_twin)
+          (pgr_services_db_twin_check.stderr is search('pull access denied') and '/' in pgr_services_db_twin
+           and (pgr_services_app_host_only.rc | default(1)) != 0)
           or (pgr_services_db_twin_check.stderr is not search('pull access denied')
               and pgr_services_db_twin_check.stderr is not search('manifest unknown|name unknown|no such manifest|not found$'))
 
@@ -3093,6 +3123,39 @@
         chdir: "{{ digit_dir }}"
         executable: /bin/bash
       changed_when: false
+
+    # When the pgr migrator is a copy already on the host (its pull failed), compare it with
+    # the app image about to start. CI builds both in one job, minutes apart; a copy built
+    # more than an hour before the app is likely an older migrator (e.g. a moving tag whose
+    # newer migrator could not be pulled), and migrations newer than it would not run.
+    - name: "pgr migrator — build times of the app image and the host copy"
+      ansible.builtin.command:
+        argv: [docker, image, inspect, --format, '{{ "{{" }}.Created{{ "}}" }}', "{{ pgr_services_image }}", "{{ pgr_services_db_image }}"]
+      register: pgr_services_db_created
+      changed_when: false
+      failed_when: false
+      when: (pgr_services_db_twin_local.rc | default(1)) == 0
+
+    - name: "pgr migrator — WARN when the host copy is older than the app image"
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: {{ pgr_services_db_image }} is a copy already on this host (its pull failed)
+          and was built {{ ((_gap | float) / 3600) | round(1) }} hours before {{ pgr_services_image }},
+          so it may be an older pgr migrator and migrations newer than it will not run. Pull it
+          again, or set pgr_services_db_image in host_vars to the migrator built with this app image.
+      vars:
+        _times: "{{ pgr_services_db_created.stdout_lines | default([]) }}"
+        # Both build times must look like RFC 3339 (Docker can print an empty one), so the
+        # parse below cannot fail and stop the deploy over an advisory warning.
+        _rfc3339: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})$'
+        _gap: >-
+          {{ ((_times[0] | regex_replace('\.[0-9]+', '') | to_datetime('%Y-%m-%dT%H:%M:%S%z'))
+              - (_times[1] | regex_replace('\.[0-9]+', '') | to_datetime('%Y-%m-%dT%H:%M:%S%z'))).total_seconds() }}
+      when:
+        - (pgr_services_db_created.rc | default(1)) == 0
+        - (pgr_services_db_created.stdout_lines | default([])) | length == 2
+        - (pgr_services_db_created.stdout_lines | select('match', _rfc3339) | list | length) == 2
+        - (_gap | float) > 3600
 
     - name: Start DIGIT stack (Linux/Debian)
       shell: |
