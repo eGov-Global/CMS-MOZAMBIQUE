@@ -413,7 +413,9 @@ testing_ui_enabled: false
 # serves the SAME bundle as local-setup/docker-compose.egov-digit.yaml — a
 # rolling `nightly-develop` here meant the two paths could diverge silently.
 # Set `nightly-develop` (or a develop-<sha>) in host_vars to track develop
-# instead. Set to "" in host_vars to force an on-host build instead, which then
+# instead. A pinned develop-<sha> must be the 7-character form that
+# spa-build.yml makes: the nightly prune deletes develop- tags of 8+ hex
+# characters within about a week. Set to "" in host_vars to force an on-host build instead, which then
 # needs digit_ui_esbuild_repo pointed at a source tree.
 digit_ui_bundle_image: "egovio/digit-ui-esbuild:develop-1dfdfbf"
 
