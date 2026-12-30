@@ -1025,7 +1025,7 @@ services:
       - egov-network
 
   digit-ui:
-    image: ${DIGIT_UI_IMAGE:-egovio/digit-ui-esbuild:2.12.1-7a38661}
+    image: ${DIGIT_UI_IMAGE:-egovio/digit-ui-esbuild:develop-1dfdfbf}
     container_name: digit-ui
     restart: on-failure
     ports:
