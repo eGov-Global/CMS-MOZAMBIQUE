@@ -1610,13 +1610,6 @@
     "actioncode": ""
   },
   {
-    "id": 229,
-    "actionid": 1730,
-    "rolecode": "CITIZEN",
-    "tenantId": "{tenantid}",
-    "actioncode": ""
-  },
-  {
     "id": 228,
     "actionid": 1730,
     "rolecode": "GRO",
